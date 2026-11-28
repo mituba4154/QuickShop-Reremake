@@ -303,18 +303,26 @@ public class ContainerShop implements Shop {
     @Override
     public void add(@NotNull ItemStack item, int amount) {
         Util.ensureThread(false);
-        if (this.unlimited) {
+        if (this.unlimited || amount <= 0) {
             return;
         }
-        item = item.clone();
-        int itemMaxStackSize = Util.getItemMaxStackSize(item.getType());
-        Inventory inv = this.getInventory();
-        int remains = amount;
-        while (remains > 0) {
-            int stackSize = Math.min(remains, itemMaxStackSize);
-            item.setAmount(stackSize);
-            Objects.requireNonNull(inv).addItem(item);
-            remains -= stackSize;
+        Inventory inventory = this.getInventory();
+        if (inventory == null) {
+            return;
+        }
+        ItemStack refill = item.clone();
+        int maxStackSize = Math.min(inventory.getMaxStackSize(), Util.getItemMaxStackSize(refill.getType()));
+        if (maxStackSize <= 0) {
+            return;
+        }
+        int remaining = amount;
+        while (remaining > 0) {
+            int stackSize = Math.min(remaining, maxStackSize);
+            refill.setAmount(stackSize);
+            if (!inventory.addItem(refill).isEmpty()) {
+                break;
+            }
+            remaining -= stackSize;
         }
         this.setSignText();
     }
