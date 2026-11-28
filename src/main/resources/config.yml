@@ -264,7 +264,7 @@ shop:
   #The display type you want use.
   #Old mode, ArmorStand (display-type=1) is Outdated and could not be used
   #0=Normal Dropped Item
-  #2=Virtual Item (Requires ProtocolLib, fallback to type 0 if ProtocolLib is not installed)
+  #2=Virtual Item (Requires PacketEvents, fallback to type 0 if PacketEvents is not installed)
   display-type: 2
 
   #Allow QuickShop to automatically despawn displays when no players are in range of the shop.

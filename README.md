@@ -60,14 +60,13 @@ The links below are for the upstream project. This fork’s downloads will appea
 
 ## Contribute
 
-Work for this fork belongs in [mituba4154/QuickShop-Reremake](https://github.com/mituba4154/QuickShop-Reremake). See [AGENTS.md](AGENTS.md) for the push and pull request rules. The remaining Java sources use Lombok.
+Work for this fork belongs in [mituba4154/QuickShop-Reremake](https://github.com/mituba4154/QuickShop-Reremake). See [AGENTS.md](AGENTS.md) for the push and pull request rules.
 
-To compile the QuickShop and debug it by yourself, please follow these steps:
+To compile this fork and debug it by yourself, please follow these steps (the upstream `-Pdebug` profile and signature check no longer exist in this fork):
 
-0. Make sure you're using Java16 JDK in your PATH.
-1. Compile main-project without signature by using debug profile: `mvn install -Pdebug`
-2. Start your server with extra flag to skip the QuickShop signature
-   checks: `-Dorg.maxgamer.quickshop.util.envcheck.skip.SIGNATURE_VERIFY`
+0. Make sure you're using JDK 25 in your PATH. The output targets Java 17 bytecode.
+1. Compile the project: `mvn -DskipTests clean package`. The plugin is `target/QuickShop.jar`.
+2. Start a Paper or Folia server with NegiLib installed. No extra JVM flag is needed.
 
 ## Maven
 
