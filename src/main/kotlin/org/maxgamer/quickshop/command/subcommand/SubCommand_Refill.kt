@@ -20,28 +20,26 @@
 package org.maxgamer.quickshop.command.subcommand
 
 import org.bukkit.entity.Player
-import org.bukkit.util.BlockIterator
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
-import org.maxgamer.quickshop.util.Util
+import org.maxgamer.quickshop.command.OTHER_CONTROL_PERMISSION
+import org.maxgamer.quickshop.command.ensureCanManage
+import org.maxgamer.quickshop.command.sendText
+import org.maxgamer.quickshop.command.withLookingShop
 
 class SubCommand_Refill(private val plugin: QuickShop) : CommandHandler<Player> {
     override fun onCommand(sender: Player, commandLabel: String, cmdArg: Array<String>) {
         val request = cmdArg.firstOrNull()
         if (request == null) {
-            plugin.text().of(sender, "command.no-amount-given").send()
+            plugin.sendText(sender, "command.no-amount-given")
             return
         }
-
-        val blocks = BlockIterator(sender, 10)
-        while (blocks.hasNext()) {
-            val shop = plugin.shopManager.getShop(blocks.next().location) ?: continue
-            if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
-                plugin.text().of(sender, "no-permission").send()
+        plugin.withLookingShop(sender) { shop ->
+            if (!plugin.ensureCanManage(sender, shop, OTHER_CONTROL_PERMISSION)) {
                 return
             }
-
             val item = shop.item
+            // 溢れた分が地面へ落ちて増殖しないよう、空き容量を上限にする
             val capacity = if (shop.isUnlimited) 0 else
                 (shop.remainingSpace.toLong() * item.amount).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
             val amount = if (request == plugin.config.getString("shop.word-for-trade-all-items")) {
@@ -50,18 +48,16 @@ class SubCommand_Refill(private val plugin: QuickShop) : CommandHandler<Player> 
                 request.toIntOrNull()?.takeIf { it > 0 }
             }
             if (amount == null) {
-                plugin.text().of(sender, "thats-not-a-number").send()
+                plugin.sendText(sender, "thats-not-a-number")
                 return
             }
             if (amount == 0 || amount > capacity) {
-                plugin.text().of(sender, "not-enough-space", capacity.toString()).send()
+                plugin.sendText(sender, "not-enough-space", capacity.toString())
                 return
             }
             shop.add(item, amount)
-            plugin.text().of(sender, "refill-success").send()
-            return
+            plugin.sendText(sender, "refill-success")
         }
-        plugin.text().of(sender, "not-looking-at-shop").send()
     }
 
     override fun onTabComplete(sender: Player, commandLabel: String, cmdArg: Array<String>): List<String> =
