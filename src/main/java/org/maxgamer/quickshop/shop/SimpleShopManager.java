@@ -811,8 +811,12 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             return;
         }
 
-        // Notify the owner of the purchase. //TODO: move to a standalone method
         Player player = plugin.getServer().getPlayer(buyer);
+        if (!completeTradeItems(shop, info, buyer, buyerInventory, player, amount, false, transaction)) {
+            return;
+        }
+
+        // Notify the owner of the purchase.
 
 
         LocalizedMessagePair msg = LocalizedMessagePair.of("player-sold-to-your-store",
@@ -845,7 +849,6 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         }
 
 
-        shop.buy(buyer, buyerInventory, player != null ? player.getLocation() : shop.getLocation(), amount);
         sendSellSuccess(buyer, shop, amount, total);
         ShopSuccessPurchaseEvent se = new ShopSuccessPurchaseEvent(shop, buyer, buyerInventory, amount, total, taxModifier);
         plugin.getServer().getPluginManager().callEvent(se);
@@ -1188,9 +1191,12 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             return;
         }
 
-        LocalizedMessagePair msg;
-        // Notify the shop owner //TODO: move to a standalone method
         Player player = plugin.getServer().getPlayer(seller);
+        if (!completeTradeItems(shop, info, seller, sellerInventory, player, amount, true, transaction)) {
+            return;
+        }
+
+        LocalizedMessagePair msg;
         if (plugin.getConfig().getBoolean("show-tax")) {
             msg = LocalizedMessagePair.of("player-bought-from-your-store-tax",
                     player != null ? player.getName() : seller.toString(),
@@ -1232,10 +1238,48 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         }
 
 
-        shop.sell(seller, sellerInventory, player != null ? player.getLocation() : shop.getLocation(), amount);
         sendPurchaseSuccess(seller, shop, amount, total);
         ShopSuccessPurchaseEvent se = new ShopSuccessPurchaseEvent(shop, seller, sellerInventory, amount, total, taxModifier);
         plugin.getServer().getPluginManager().callEvent(se);
+    }
+
+    private boolean completeTradeItems(Shop shop, Info info, UUID trader, Inventory inventory,
+                                       @Nullable Player player, int amount, boolean playerReceives,
+                                       EconomyTransaction transaction) {
+        boolean moved = false;
+        try {
+            if (!shop.isDeleted() && !info.hasChanged(shop)) {
+                if (shop instanceof ContainerShop containerShop) {
+                    moved = ShopInventoryTransfer.move(containerShop, inventory, amount, playerReceives, plugin.getLogger());
+                } else {
+                    Location dropLocation = player == null ? shop.getLocation() : player.getLocation();
+                    if (playerReceives) {
+                        shop.sell(trader, inventory, dropLocation, amount);
+                    } else {
+                        shop.buy(trader, inventory, dropLocation, amount);
+                    }
+                    moved = true;
+                }
+            }
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(Level.WARNING, "Item transfer failed for shop at " + shop.getLocation(), failure);
+        }
+        if (!moved) {
+            try {
+                if (!transaction.compensateCompletedTransaction()) {
+                    plugin.getLogger().severe("Could not fully reverse payment for a failed item transfer at " + shop.getLocation());
+                }
+            } catch (RuntimeException failure) {
+                plugin.getLogger().log(Level.SEVERE, "Could not reverse payment for shop at " + shop.getLocation(), failure);
+            }
+            plugin.text().of(trader, "purchase-failed").send();
+            return false;
+        }
+        shop.setSignText();
+        if (shop instanceof ContainerShop containerShop && containerShop.getAttachedShop() != null) {
+            containerShop.getAttachedShop().setSignText();
+        }
+        return true;
     }
 
     /**

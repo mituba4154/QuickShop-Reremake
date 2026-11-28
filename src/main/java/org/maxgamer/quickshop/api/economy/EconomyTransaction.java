@@ -63,6 +63,8 @@ public class EconomyTransaction {
     private volatile TransactionSteps steps;
     private boolean withdrawalRefunded;
     private boolean depositReclaimed;
+    private boolean taxDeposited;
+    private boolean taxReclaimed;
     @Nullable
     @Getter
     private String lastError = null;
@@ -204,10 +206,12 @@ public class EconomyTransaction {
             return false;
         }
         steps = TransactionSteps.TAX;
-        if (tax > 0 && taxer != null && !core.deposit(taxer, tax, world, currency)) {
-            this.lastError = "Failed to deposit tax account: " + tax + ". LastError: " + core.getLastError();
-            callback.onTaxFailed(this);
-            //Tax never should failed.
+        if (tax > 0 && taxer != null) {
+            taxDeposited = core.deposit(taxer, tax, world, currency);
+            if (!taxDeposited) {
+                this.lastError = "Failed to deposit tax account: " + tax + ". LastError: " + core.getLastError();
+                callback.onTaxFailed(this);
+            }
         }
         steps = TransactionSteps.DONE;
         callback.onSuccess(this);
@@ -224,20 +228,24 @@ public class EconomyTransaction {
     @NotNull
     public synchronized List<RollbackSteps> rollback(boolean continueWhenFailed) {
         List<RollbackSteps> rollbackSteps = new ArrayList<>(3);
-        if (steps == TransactionSteps.CHECK) {
-            return rollbackSteps; //We did nothing, just checks balance
+        if (steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
+            return rollbackSteps;
         }
-        if (steps == TransactionSteps.WITHDRAW) {
-            return rollbackSteps; //We did nothing, because the trade failed so no anybody money changes.
+        if (taxDeposited && !taxReclaimed) {
+            taxReclaimed = core.withdraw(taxer, tax, world, currency);
+            rollbackSteps.add(RollbackSteps.ROLLBACK_TAX);
+            if (!taxReclaimed && !continueWhenFailed) {
+                return rollbackSteps;
+            }
         }
-        if (steps == TransactionSteps.TAX && to != null && !depositReclaimed) {
+        if ((steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && !depositReclaimed) {
             depositReclaimed = core.withdraw(to, actualAmount, world, currency);
             rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT);
             if (!depositReclaimed && !continueWhenFailed) {
                 return rollbackSteps;
             }
         }
-        if ((steps == TransactionSteps.DEPOSIT || steps == TransactionSteps.TAX) && from != null && !withdrawalRefunded) {
+        if (from != null && !withdrawalRefunded) {
             withdrawalRefunded = core.deposit(from, amount, world, currency);
             rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW);
             if (!withdrawalRefunded && !continueWhenFailed) {
@@ -247,6 +255,14 @@ public class EconomyTransaction {
 
         rollbackSteps.add(RollbackSteps.ROLLBACK_DONE);
         return rollbackSteps;
+    }
+
+    public synchronized boolean compensateCompletedTransaction() {
+        if (steps != TransactionSteps.DONE) {
+            return false;
+        }
+        rollback(true);
+        return (from == null || withdrawalRefunded) && (to == null || depositReclaimed) && (!taxDeposited || taxReclaimed);
     }
 
     private enum RollbackSteps {
