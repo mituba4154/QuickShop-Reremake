@@ -432,9 +432,12 @@ open class ContainerShop : Shop {
         // 返金は経済キューで行い、ショップのスレッドを待たせない。結果はショップに反映するものがないのでログだけ残す
         plugin.economyDispatcher.submit("deletion refund for shop at $position") {
             refundOnEconomyQueue(economy, fundingAccount, owner, cost, world, currency, position)
-        }.whenComplete { _, failure ->
+        }.whenComplete { paid, failure ->
             if (failure != null) {
                 plugin.logger.log(Level.SEVERE, "The deletion refund for shop at $position was not paid (cost=$cost, owner=$owner).", failure)
+            } else if (paid != true) {
+                // 経済プラグインが入金を拒否した場合も、照合できるよう金額と所有者を残す
+                plugin.logger.severe("The deletion refund for shop at $position was not paid (cost=$cost, owner=$owner).")
             }
         }
     }
