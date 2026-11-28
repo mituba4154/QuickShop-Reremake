@@ -88,12 +88,6 @@ public class PlayerListener extends AbstractQSListener {
             return;
         }
         final Block b = e.getClickedBlock();
-
-        // ----Adventure dupe click workaround start----
-        if (e.getPlayer().getGameMode() == GameMode.ADVENTURE) {
-            adventureClicks.asMap().putIfAbsent(e.getPlayer().getUniqueId(), true);
-        }
-        // ----Adventure dupe click workaround end----
         if (!e.getAction().equals(Action.LEFT_CLICK_BLOCK) && b != null) {
             if (e.getAction().equals(Action.RIGHT_CLICK_BLOCK)) {
                 if (!swapBehavior) {
@@ -112,16 +106,27 @@ public class PlayerListener extends AbstractQSListener {
 
     }
 
+    /*
+     * アドベンチャーモードで実際の PlayerInteractEvent が届いたことを記録する。
+     * クライアントは操作パケットの後に腕振りパケットを送るため、直後の onAdventureClick がこの記録を消費し、
+     * 同じクリックを擬似クリックとして二重に処理しない。他プラグインがキャンセルした操作も記録し、擬似クリックで迂回させない。
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAdventureInteract(PlayerInteractEvent e) {
+        if (e.getPlayer().getGameMode() == GameMode.ADVENTURE) {
+            adventureClicks.put(e.getPlayer().getUniqueId(), Boolean.TRUE);
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onAdventureClick(PlayerAnimationEvent event) {
         if (event.getPlayer().getGameMode() != GameMode.ADVENTURE) {
             return;
         }
-        // ----Adventure dupe click workaround start----
-        if (adventureClicks.asMap().putIfAbsent(event.getPlayer().getUniqueId(), true) != null) {
+        // 直前の操作イベントで処理済みのクリックなら、その記録を消費して終わる
+        if (adventureClicks.asMap().remove(event.getPlayer().getUniqueId()) != null) {
             return;
         }
-        // ----Adventure dupe click workaround end----
         Block focused;
         try {
             focused = event.getPlayer().getTargetBlock(null, 5);
