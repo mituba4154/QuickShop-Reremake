@@ -578,18 +578,6 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>com.massivecraft</groupId>
-            <artifactId>Factions</artifactId>
-            <version>1.6.9.5-U0.6.0</version>
-            <scope>provided</scope>
-            <exclusions>
-                <exclusion>
-                    <artifactId>*</artifactId>
-                    <groupId>*</groupId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
             <groupId>org.primesoft.blockshub</groupId>
             <artifactId>BlocksHub</artifactId>
             <version>3.2.1</version>
@@ -646,13 +634,6 @@
             <artifactId>advanced-region-market</artifactId>
             <version>3.5.4</version>
             <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.iridium</groupId>
-            <artifactId>IridiumSkyblock</artifactId>
-            <version>3.2.3</version>
-            <systemPath>${project.basedir}/lib/IridiumSkyblock-3.2.3.jar</systemPath>
-            <scope>system</scope>
         </dependency>
         <!-- https://mvnrepository.com/artifact/com.squareup.okhttp3/okhttp -->
         <dependency>
