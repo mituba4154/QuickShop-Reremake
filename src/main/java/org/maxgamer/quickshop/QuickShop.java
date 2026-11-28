@@ -118,7 +118,6 @@ import org.maxgamer.quickshop.util.matcher.item.QuickShopItemMatcherImpl;
 import org.maxgamer.quickshop.util.reload.ReloadManager;
 import org.maxgamer.quickshop.watcher.CalendarWatcher;
 import org.maxgamer.quickshop.watcher.DisplayAutoDespawnWatcher;
-import org.maxgamer.quickshop.watcher.DisplayDupeRemoverWatcher;
 import org.maxgamer.quickshop.watcher.DisplayWatcher;
 import org.maxgamer.quickshop.watcher.LogWatcher;
 import org.maxgamer.quickshop.watcher.OngoingFeeWatcher;
@@ -265,9 +264,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     private SignUpdateWatcher signUpdateWatcher;
     @Getter
     private ShopContainerWatcher shopContainerWatcher;
-    @Getter
-    private @Deprecated
-    DisplayDupeRemoverWatcher displayDupeRemoverWatcher;
     @Getter
     @Deprecated
     private boolean enabledAsyncDisplayDespawn;
