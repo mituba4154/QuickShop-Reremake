@@ -123,6 +123,9 @@ public class MojangAPI {
                 return Optional.empty();
             }
             String data = HttpUtil.createGet(assetIndexBean.getUrl());
+            if (data == null || !ResourcesAPI.isAssetHash(assetIndexBean.getSha1())) {
+                return Optional.empty();
+            }
             return Optional.of(new AssetsFileData(data, assetIndexBean.getSha1(), assetIndexBean.getId()));
         }
 

@@ -259,6 +259,18 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
 
         }
 
+        /**
+         * キャッシュフォルダ直下のファイルパスを返す。フォルダ外を指す名前は拒否する。
+         */
+        private static java.nio.file.Path cacheFileOf(String name) throws IOException {
+            java.nio.file.Path folder = Util.getCacheFolder().toPath().toAbsolutePath().normalize();
+            java.nio.file.Path file = folder.resolve(name).normalize();
+            if (!MojangAPI.ResourcesAPI.isAssetHash(name) || !folder.equals(file.getParent())) {
+                throw new IOException("Refusing to access a cache file outside the cache folder: " + name);
+            }
+            return file;
+        }
+
         @Override
         public Optional<JsonObject> call() throws Exception {
             isTaskRunning.set(true);
@@ -280,7 +292,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                     return Optional.empty(); //Ignore english language
                 }
                 if (languageCode.equals(cacheCode) && MojangAPI.ResourcesAPI.isAssetHash(cacheSha1)) {
-                    File cachedFile = new File(Util.getCacheFolder(), cacheSha1);
+                    File cachedFile = cacheFileOf(cacheSha1).toFile();
                     if (cachedFile.exists()) { //File exists
                         try (FileInputStream cacheFileInputSteam = new FileInputStream(cachedFile)) {
                             if (DigestUtils.sha1Hex(cacheFileInputSteam).equals(cacheSha1)) { //Check if file broken
@@ -335,7 +347,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                 }
 
                 try {
-                    Files.write(new File(Util.getCacheFolder(), indexSha1Hex).toPath(), assetsFileData.get().getContent().getBytes(StandardCharsets.UTF_8));
+                    Files.write(cacheFileOf(indexSha1Hex), assetsFileData.get().getContent().getBytes(StandardCharsets.UTF_8));
                 } catch (IOException ioException) {
                     plugin.getLogger().log(Level.WARNING, "Failed save file to local drive, game language system caches will stop work, we will try download again in next reboot. skipping...", ioException);
                 }
@@ -357,7 +369,13 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                     return Optional.empty();
                 }
 
-                String langHash = langElement.getAsJsonObject().get("hash").getAsString();
+                JsonElement langHashElement = langElement.isJsonObject() ? langElement.getAsJsonObject().get("hash") : null;
+                String langHash = langHashElement != null && langHashElement.isJsonPrimitive() ? langHashElement.getAsString() : null;
+                // リモート JSON 由来の hash はファイル名と URL に使うため、SHA-1 の16進40文字以外は拒否する
+                if (!MojangAPI.ResourcesAPI.isAssetHash(langHash)) {
+                    plugin.getLogger().warning("Discarding game language assets with an invalid asset hash.");
+                    return Optional.empty();
+                }
                 Optional<String> langContent = mojangAPI.getResourcesAPI().get(langHash);
                 if (!langContent.isPresent()) {
                     plugin.getLogger().warning("Failed to update game assets from MojangAPI server because network connection issue.");
@@ -371,7 +389,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                 }
 
                 try {
-                    Files.write(new File(Util.getCacheFolder(), langHash).toPath(), languageJson);
+                    Files.write(cacheFileOf(langHash), languageJson);
                 } catch (IOException ioException) {
                     plugin.getLogger().log(Level.WARNING, "Failed save file to local drive, game language system caches will stop work, we will try download again in next reboot. skipping...", ioException);
                 }
