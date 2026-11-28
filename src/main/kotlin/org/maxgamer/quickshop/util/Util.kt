@@ -284,7 +284,7 @@ object Util {
         return countSpace(inv, item) { matcher.matches(item, it) }
     }
 
-    private inline fun countSpace(inv: Inventory, item: ItemStack, matches: (ItemStack) -> Boolean): Int {
+    internal inline fun countSpace(inv: Inventory, item: ItemStack, matches: (ItemStack) -> Boolean): Int {
         val maxStackSize = getItemMaxStackSize(item.type)
         val space = inv.storageContents.sumOf { stack ->
             when {

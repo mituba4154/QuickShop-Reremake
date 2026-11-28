@@ -417,8 +417,8 @@ class SimpleTextManager(private val plugin: QuickShop) : TextManager, Reloadable
             if (sender == null) {
                 return
             }
-            for (s in forLocale()) {
-                MsgUtil.sendDirectMessage(sender, s)
+            withSenderOwnership(sender) {
+                for (s in forLocale()) MsgUtil.sendDirectMessage(sender, s)
             }
         }
     }
@@ -480,11 +480,20 @@ class SimpleTextManager(private val plugin: QuickShop) : TextManager, Reloadable
             if (sender == null) {
                 return
             }
-            MsgUtil.sendDirectMessage(sender, forLocale())
+            withSenderOwnership(sender) { MsgUtil.sendDirectMessage(sender, forLocale()) }
         }
     }
 
     private companion object {
+        fun withSenderOwnership(sender: CommandSender, task: () -> Unit) {
+            if (sender !is Player || Bukkit.isOwnedByCurrentRegion(sender)) {
+                task()
+                return
+            }
+            val plugin = QuickShop.getInstance()
+            if (plugin.isEnabled) sender.scheduler.run(plugin, { task() }, null)
+        }
+
         const val LOCALE_DIRECTORY = "crowdin/lang/"
         const val LANGUAGE_FILE = "/$LOCALE_DIRECTORY%locale%/messages.json"
         const val MESSAGES_SUFFIX = "/messages.json"

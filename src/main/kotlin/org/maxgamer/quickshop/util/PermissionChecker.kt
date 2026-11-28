@@ -68,8 +68,17 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
         plugin.logger.info("EventManager selected: " + eventManager.javaClass.simpleName)
     }
 
+    internal fun unavailableFoliaProtection(): String? {
+        if (!Util.isFolia()) return null
+        val plugins = plugin.server.pluginManager
+        if (plugin.config.getBoolean("plugin.LWC") && plugins.isPluginEnabled("LWC")) return "LWC"
+        if (plugin.config.getBoolean("plugin.BlockHub.enable") && plugins.isPluginEnabled("BlocksHub")) return "BlocksHub"
+        return null
+    }
+
     /** プレイヤーを所有しないスレッドでは、Player を渡す保護 API や疑似イベントを実行しない。 */
     internal fun canBuildWithoutPlayer(location: Location): CheckResult {
+        unavailableFoliaProtection()?.let { return CheckResult(it) }
         if (location.world.name in plugin.config.getStringList("shop.protection-checking-blacklist")) return CheckResult.SUCCESS
         if (plugin.lwcPlugin != null) return CheckResult("LWC")
         if (plugin.blocksHubPlugin != null) return CheckResult("BlocksHub")
@@ -97,6 +106,7 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
      * @return Result represent if you can build there
      */
     fun canBuild(player: Player, block: Block): CheckResult {
+        unavailableFoliaProtection()?.let { return CheckResult(it) }
         if (block.world.name in plugin.config.getStringList("shop.protection-checking-blacklist")) {
             Util.debugLog("Skipping protection checking in world " + block.world.name + " causing it in blacklist.")
             return CheckResult.SUCCESS
@@ -113,11 +123,11 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
 
         val blocksHubPlugin = plugin.blocksHubPlugin
         if (blocksHubPlugin != null) {
-            val bhCanBuild = blocksHubAccess(blocksHubPlugin, player.uniqueId, block.world.name,
+            val bhCanBuild = blocksHubAccess(blocksHubPlugin, player.uniqueId, block.world,
                 block.x.toDouble(), block.y.toDouble(), block.z.toDouble())
             if (plugin.config.getBoolean("plugin.BlockHub.only")) {
                 Util.debugLog("BlocksHub only mode response: $bhCanBuild")
-                return CheckResult("BlocksHub")
+                return if (bhCanBuild) CheckResult.SUCCESS else CheckResult("BlocksHub")
             }
             if (!bhCanBuild) {
                 Util.debugLog("BlocksHub reporting player no permission to access this region.")
@@ -204,24 +214,33 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
      * BlocksHub の公開 API `IBlocksHubApiProvider#getApi().hasAccess(UUID, String, double, double, double)` を呼ぶ。
      * BlocksHub は再配布条件の確認できる Maven 成果物が無いため、コンパイル時依存を持たず実行時に解決する。
      */
-    private fun blocksHubAccess(provider: Any, player: java.util.UUID, world: String, x: Double, y: Double, z: Double): Boolean =
+    private fun blocksHubAccess(provider: Any, player: java.util.UUID, world: org.bukkit.World, x: Double, y: Double, z: Double): Boolean =
         try {
             val loader = provider.javaClass.classLoader
             val providerType = Class.forName("org.primesoft.blockshub.IBlocksHubApiProvider", false, loader)
             val apiType = Class.forName("org.primesoft.blockshub.IBlocksHubApi", false, loader)
             val api = providerType.getMethod("getApi").invoke(provider)
                 ?: throw IllegalStateException("BlocksHub did not provide its API")
-            val hasAccess = apiType.getMethod(
-                "hasAccess", java.util.UUID::class.java, String::class.java,
-                Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, Double::class.javaPrimitiveType
-            )
-            hasAccess.invoke(api, player, world, x, y, z) as Boolean
+            val playerType = java.util.UUID::class.java
+            val coordinateType = Double::class.javaPrimitiveType
+            try {
+                val hasAccess = apiType.getMethod("hasAccess", playerType, String::class.java,
+                    coordinateType, coordinateType, coordinateType)
+                hasAccess.invoke(api, player, world.name, x, y, z) as Boolean
+            } catch (_: NoSuchMethodException) {
+                val hasAccess = apiType.getMethod("hasAccess", playerType, playerType,
+                    coordinateType, coordinateType, coordinateType)
+                hasAccess.invoke(api, player, world.uid, x, y, z) as Boolean
+            }
         } catch (failure: ReflectiveOperationException) {
             // 判定できない場合は保護を迂回させない
             plugin.logger.log(java.util.logging.Level.WARNING, "Could not query BlocksHub; denying access.", failure)
             false
         } catch (failure: RuntimeException) {
             plugin.logger.log(java.util.logging.Level.WARNING, "Could not query BlocksHub; denying access.", failure)
+            false
+        } catch (failure: LinkageError) {
+            plugin.logger.log(java.util.logging.Level.WARNING, "Incompatible BlocksHub API; denying access.", failure)
             false
         }
 }

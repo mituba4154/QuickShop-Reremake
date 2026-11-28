@@ -558,19 +558,24 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     override fun getTax(shop: Shop, p: UUID): Double {
         Util.ensureThread(false)
-        var tax = plugin.config.getDouble("tax")
         val player = plugin.server.getPlayer(p)
-        if (player != null) {
-            val permissions = QuickShop.getPermissionManager()
-            if (permissions.hasPermission(player, "quickshop.tax")) {
-                tax = 0.0
-                Util.debugLog("Disable the Tax for player $player cause they have permission quickshop.tax")
-            }
-            if (shop.isUnlimited && permissions.hasPermission(player, "quickshop.tax.bypassunlimited")) {
-                tax = 0.0
-                Util.debugLog("Disable the Tax for player $player cause they have permission quickshop.tax.bypassunlimited and shop is unlimited.")
-            }
+        check(Bukkit.isOwnedByCurrentRegion(shop.location) && (player == null || Bukkit.isOwnedByCurrentRegion(player))) {
+            "getTax must run on the region owning the shop and the online player"
         }
+        return getTax(shop, p, player?.let(::taxExemptions))
+    }
+
+    internal data class TaxExemptions(val allShops: Boolean, val unlimitedShops: Boolean)
+
+    internal fun taxExemptions(player: Player): TaxExemptions {
+        val permissions = QuickShop.getPermissionManager()
+        return TaxExemptions(permissions.hasPermission(player, "quickshop.tax"),
+            permissions.hasPermission(player, "quickshop.tax.bypassunlimited"))
+    }
+
+    internal fun getTax(shop: Shop, p: UUID, exemptions: TaxExemptions?): Double {
+        var tax = plugin.config.getDouble("tax")
+        if (exemptions?.allShops == true || (shop.isUnlimited && exemptions?.unlimitedShops == true)) tax = 0.0
         if (!tax.isFinite() || tax >= 1.0) {
             plugin.logger.warning("Disable tax due to is invalid, it should be in 0.0-1.0 (current value is $tax)")
             tax = 0.0
@@ -828,24 +833,25 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      * @param amount    Trading item amounts.
      */
     override fun sendPurchaseSuccess(purchaser: UUID, shop: Shop, amount: Int, total: Double) {
-        val sender = Bukkit.getPlayer(purchaser) ?: return
-        showTradeResult(sender, shop, amount, total, "menu.successful-purchase", emptyList())
+        OwnerThreads.forPlayer(plugin, purchaser,
+            { showTradeResult(it, shop, amount, total, "menu.successful-purchase", emptyList()) }, {})
     }
 
     override fun sendSellSuccess(seller: UUID, shop: Shop, amount: Int, total: Double) {
-        val sender = Bukkit.getPlayer(seller) ?: return
-        val details = ArrayList<String>()
-        if (plugin.config.getBoolean("show-tax")) {
-            val tax = getTax(shop, seller)
-            if (tax != 0.0) {
-                details += if (seller == shop.owner) {
-                    plugin.text().of(sender, "menu.sell-tax-self").forLocale()
-                } else {
-                    plugin.text().of(sender, "menu.sell-tax", format(tax * total, shop)).forLocale()
-                }
-            }
-        }
-        showTradeResult(sender, shop, amount, total, "menu.successfully-sold", details)
+        OwnerThreads.forPlayer(plugin, seller, { player ->
+            val exemptions = taxExemptions(player)
+            OwnerThreads.atLocation(plugin, shop.location, {
+                val tax = if (plugin.config.getBoolean("show-tax")) getTax(shop, seller, exemptions) else 0.0
+                OwnerThreads.forPlayer(plugin, seller, { recipient ->
+                    val details = when {
+                        tax == 0.0 -> emptyList()
+                        seller == shop.owner -> listOf(plugin.text().of(recipient, "menu.sell-tax-self").forLocale())
+                        else -> listOf(plugin.text().of(recipient, "menu.sell-tax", format(tax * total, shop)).forLocale())
+                    }
+                    showTradeResult(recipient, shop, amount, total, "menu.successfully-sold", details)
+                }, {})
+            }, {})
+        }, {})
     }
 
     /** 取引結果の画面を開く。プレイヤーのスレッドで呼ぶ */

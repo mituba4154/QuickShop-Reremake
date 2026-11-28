@@ -190,6 +190,8 @@ class TradeSession(
     @Volatile
     var total: Double = 0.0
 
+    internal var taxExemptions: org.maxgamer.quickshop.shop.SimpleShopManager.TaxExemptions? = null
+
     @Volatile
     var taxModifier: Double = 0.0
 

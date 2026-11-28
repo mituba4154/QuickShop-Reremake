@@ -228,6 +228,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     }
 
     fun callIntegrationsCanTrade(player: Player, location: Location): Result {
+        plugin.permissionChecker.unavailableFoliaProtection()?.let { return Result(it) }
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
             if (!integratedPlugin.canTradeShopHere(player, location)) {

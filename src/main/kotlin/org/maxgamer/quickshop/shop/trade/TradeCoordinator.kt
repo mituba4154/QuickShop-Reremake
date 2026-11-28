@@ -99,8 +99,20 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 return@atLocation
             }
             record(session)
-            onTraderSide(session, { tradingInventory -> playerCheck(session, tradingInventory) },
-                { fail(session, "trader went offline") })
+            val next = {
+                onTraderSide(session, { tradingInventory -> playerCheck(session, tradingInventory) },
+                    { fail(session, "trader went offline") })
+            }
+            OwnerThreads.forPlayer(plugin, trader, { player ->
+                session.taxExemptions = manager.taxExemptions(player)
+                if (session.legacyTransfer && !Bukkit.isOwnedByCurrentRegion(session.location) && usesPlayerInventory) {
+                    fail(session, "the add-on shop and player inventory require the same owning region")
+                } else {
+                    next()
+                }
+            }, {
+                if (usesPlayerInventory) fail(session, "trader went offline") else next()
+            })
         }, { plugin.text().of(trader, "chest-was-removed").send() })
     }
 
@@ -109,26 +121,34 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     /** プレイヤー段: 所持数・空きの確認。売る場合はここでインベントリから預かる */
     private fun playerCheck(session: TradeSession, inventory: Inventory) {
         val shop = session.shop
+        val prototype = session.snapshot.item
+        val matches: (ItemStack) -> Boolean = if (session.legacyTransfer) shop::matches else { stack ->
+            val template = prototype.clone().apply { amount = 1 }
+            val item = stack.clone().apply { amount = 1 }
+            plugin.itemMatcher.matches(template, item)
+        }
         if (session.kind == TradeKind.PLAYER_BUYS) {
-            val space = Util.countSpace(inventory, shop)
+            val space = Util.countSpace(inventory, prototype, matches)
             if (session.amount > space) {
                 plugin.text().of(session.trader, "not-enough-space", space.toString()).send()
                 fail(session, "not enough space in the trader inventory")
                 return
             }
         } else {
-            val count = Util.countItems(inventory, shop)
+            val count = inventory.storageContents.sumOf {
+                if (it == null || it.type.isAir || !matches(it)) 0 else it.amount
+            } / prototype.amount
             if (session.amount > count) {
                 plugin.text().of(session.trader, "you-dont-have-that-many-items", count.toString(),
-                    MsgUtil.getTranslateText(shop.item)).send()
+                    MsgUtil.getTranslateText(prototype)).send()
                 fail(session, "trader does not have the items")
                 return
             }
             if (!session.legacyTransfer) {
-                val reservation = ShopInventoryTransfer.planTake(shop, inventory, session.units)
+                val reservation = ShopInventoryTransfer.planTake(inventory, session.units, matches)
                 if (reservation == null) {
                     plugin.text().of(session.trader, "you-dont-have-that-many-items", count.toString(),
-                        MsgUtil.getTranslateText(shop.item)).send()
+                        MsgUtil.getTranslateText(prototype)).send()
                     fail(session, "could not take the items from the trader")
                     return
                 }
@@ -171,7 +191,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             return
         }
         session.shopCapacityBefore = capacity
-        val taxModifier = manager.getTax(shop, session.trader)
+        val taxModifier = manager.getTax(shop, session.trader, session.taxExemptions)
         // ShopPurchaseEvent はショップのスレッドで発火する（アドオンが金額を変更できる）
         val total = manager.purchaseTotal(shop, session.trader, session.inventory, session.amount, taxModifier)
         if (total == null) {
@@ -186,7 +206,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         session.taxAccount = manager.taxAccountFor(shop)
         if (buys && !session.legacyTransfer && !session.snapshot.virtualStock) {
             val chest = (shop as ContainerShop).inventory
-            val reservation = chest?.let { ShopInventoryTransfer.planTake(shop, it, session.units) }
+            val reservation = chest?.let { ShopInventoryTransfer.planTake(it, session.units, shop::matches) }
             if (reservation == null) {
                 plugin.text().of(session.trader, "shop-stock-too-low", capacity.toString(), MsgUtil.getTranslateText(shop.item)).send()
                 fail(session, "could not take the items from the shop")

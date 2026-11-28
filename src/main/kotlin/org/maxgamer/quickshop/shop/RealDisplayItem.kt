@@ -23,7 +23,6 @@ import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Item
-import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.util.Vector
 import org.maxgamer.quickshop.api.event.ShopDisplayItemDespawnEvent
 import org.maxgamer.quickshop.api.event.ShopDisplayItemSpawnEvent
@@ -58,7 +57,8 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
 
     override fun checkDisplayNeedRegen(): Boolean {
         Util.ensureThread(false)
-        return item?.isValid == false
+        val display = item ?: return false
+        return Bukkit.isOwnedByCurrentRegion(display) && !display.isValid
     }
 
     override fun checkIsShopEntity(entity: Entity?): Boolean {
@@ -81,14 +81,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
     }
 
     @Deprecated("Use fixDisplayMoved().", ReplaceWith("fixDisplayMoved()"))
-    fun fixDisplayMovedOld() {
-        Util.ensureThread(false)
-        val display = item ?: return
-        if (shop.isLeftShop) return
-        val location = displayLocation ?: return
-        Util.debugLog("Fixing moved Item displayItem ${display.uniqueId} at ${display.location}")
-        display.teleportAsync(location, PlayerTeleportEvent.TeleportCause.UNKNOWN)
-    }
+    fun fixDisplayMovedOld() = fixDisplayMoved()
 
     override fun fixDisplayNeedRegen() {
         Util.ensureThread(false)
@@ -131,7 +124,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         var removed = false
         for (center in centers) {
             val world = center.world ?: continue
-            if (!Bukkit.isOwnedByCurrentRegion(center)) continue
+            if (!Bukkit.isOwnedByCurrentRegion(center, 1)) continue
             for (entity in world.getNearbyEntities(center, 1.5, 1.5, 1.5)) {
                 if (entity !is Item || entity.uniqueId == keep || !checked.add(entity.uniqueId)) continue
                 if (!Bukkit.isOwnedByCurrentRegion(entity)) continue
@@ -187,7 +180,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         }
         val existing = item
         if (existing != null) {
-            if (existing.isValid) {
+            if (!Bukkit.isOwnedByCurrentRegion(existing) || existing.isValid) {
                 // 重複して生成せず、管理中の表示を使い続ける（位置ずれは checkDisplay が直す）
                 Util.debugLog("Skipped spawning a DisplayItem because the shop already has a valid one: ${existing.uniqueId}")
                 return
@@ -196,7 +189,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
             item = null
         }
         val location = displayLocation
-        if (location == null || !Util.isDisplayAllowBlock(location.block.type)) {
+        if (location == null || !Bukkit.isOwnedByCurrentRegion(location) || !Util.isDisplayAllowBlock(location.block.type)) {
             Util.debugLog("Can't spawn the displayItem because there is not an AIR block above the shopblock.")
             return
         }
@@ -242,7 +235,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
                 return attached.displayItem?.isSpawned == true
             }
         }
-        return display.isValid
+        return !Bukkit.isOwnedByCurrentRegion(display) || display.isValid
     }
 
     override fun toString(): String = "RealDisplayItem(item=$item)"

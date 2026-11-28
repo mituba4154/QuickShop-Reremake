@@ -21,7 +21,6 @@ package org.maxgamer.quickshop.shop
 
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
-import org.maxgamer.quickshop.api.shop.Shop
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -83,10 +82,10 @@ internal object ShopInventoryTransfer {
     }
 
     /**
-     * 段階的な取引の預かり（escrow）用。[inventory] から [shop] の商品を [units] 個取り出して返す。
+     * 段階的な取引の預かり（escrow）用。[inventory] から一致する商品を [units] 個取り出して返す。
      * 足りなければ何も変えずに null を返す。インベントリを所有するスレッドで呼ぶこと。
      */
-    fun planTake(shop: Shop, inventory: Inventory, units: Int): Reservation? {
+    fun planTake(inventory: Inventory, units: Int, matches: (ItemStack) -> Boolean): Reservation? {
         if (units <= 0) return null
         val before = snapshot(inventory)
         val after = before.map { it?.clone() }.toTypedArray()
@@ -94,7 +93,7 @@ internal object ShopInventoryTransfer {
         var remaining = units
         for (slot in after.indices) {
             val stack = after[slot] ?: continue
-            if (stack.type.isAir || stack.amount <= 0 || !shop.matches(stack)) continue
+            if (stack.type.isAir || stack.amount <= 0 || !matches(stack)) continue
             val moved = minOf(remaining, stack.amount)
             taken += stack.clone().apply { amount = moved }
             stack.amount -= moved
