@@ -99,6 +99,9 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     /** 段階的な取引の進行役（ショップ単位・プレイヤー単位の排他、ジャーナル、受け取り待ちを含む） */
     val tradeCoordinator = TradeCoordinator(plugin, this)
+
+    // 作成費の徴収結果を待っているショップの位置（ブロック座標）
+    private val pendingCreations: MutableSet<Location> = ConcurrentHashMap.newKeySet()
     private val shopRuntimeUUIDCaching: Cache<UUID, Shop> = CacheBuilder.newBuilder()
         .expireAfterAccess(10, TimeUnit.MINUTES)
         .maximumSize(50)
@@ -278,14 +281,17 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         return true
     }
 
+    /** 作成できなかったショップの作成費を経済キューで返す。返せなければ照合できるよう SEVERE で残す */
     private fun refundFailedCreation(fee: EconomyTransaction?, location: Location) {
         if (fee == null) return
-        try {
-            if (!fee.compensateCompletedTransaction()) {
-                plugin.logger.severe("Could not fully reverse the failed shop creation fee at $location")
+        fee.compensateCompletedTransactionAsync().whenComplete { reversed, failure ->
+            if (failure != null) {
+                plugin.logger.log(Level.SEVERE, "Could not reverse the failed shop creation fee at $location " +
+                    "(payer=${fee.from}, amount=${fee.amount}); manual correction is required.", failure)
+            } else if (reversed != true) {
+                plugin.logger.severe("Could not fully reverse the failed shop creation fee at $location " +
+                    "(payer=${fee.from}, amount=${fee.amount}); manual correction is required. Last error: ${fee.lastError}")
             }
-        } catch (failure: RuntimeException) {
-            plugin.logger.log(Level.SEVERE, "Could not reverse the failed shop creation fee at $location", failure)
         }
     }
 
@@ -613,7 +619,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                 return
             }
         }
-        if (getShop(location) != null) {
+        // 作成費の徴収を待っている作成も「既にある」ものとして扱う（同じ場所への二重作成を防ぐ）
+        if (getShop(location) != null || pendingCreations.contains(Util.getBlockLocation(location))) {
             plugin.text().of(p, "shop-already-owned").send()
             return
         }
@@ -678,35 +685,81 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         // 作成費はイベント後に徴収する（キャンセル時に返金が不要になるように）
         var createCost = plugin.config.getDouble("shop.cost")
         if (permissions.hasPermission(p, "quickshop.bypasscreatefee")) createCost = 0.0
-        var economyTransaction: EconomyTransaction? = null
-        if (createCost > 0) {
-            val toTaxAccount = plugin.config.getBoolean("shop.cost-goto-tax-account")
+        if (createCost <= 0) {
+            finishCreation(p, info, shop, null)
+            return
+        }
+        chargeCreationFee(p, info, shop, economy, createCost)
+    }
+
+    /**
+     * 作成費を経済キューで徴収し、成功したらショップの位置を所有するスレッドで作成する。
+     * 徴収の間にショップを作れなくなった（ブロックが消えた・別のショップができた・作成者が退出した）場合は返金する。
+     */
+    private fun chargeCreationFee(p: Player, info: Info, shop: ContainerShop, economy: AbstractEconomy, createCost: Double) {
+        val location = shop.location
+        val key = Util.getBlockLocation(location)
+        if (!pendingCreations.add(key)) {
+            plugin.text().of(p, "shop-already-owned").send()
+            return
+        }
+        val playerId = p.uniqueId
+        val world = location.world
+        val currency = plugin.currency
+        val toTaxAccount = plugin.config.getBoolean("shop.cost-goto-tax-account")
+        val taxAccount = cacheTaxAccount
+        plugin.economyDispatcher.submit("shop creation fee at $location") {
             val transaction = EconomyTransaction.builder()
-                .taxAccount(cacheTaxAccount)
+                .taxAccount(taxAccount)
                 .taxModifier(0.0)
                 .core(economy)
-                .from(p.uniqueId)
-                .to(if (toTaxAccount) cacheTaxAccount?.uniqueId else null)
+                .from(playerId)
+                .to(if (toTaxAccount) taxAccount?.uniqueId else null)
                 .amount(createCost)
-                .currency(plugin.currency)
-                .world(shop.location.world)
+                .currency(currency)
+                .world(world)
                 .build()
-            if (!transaction.failSafeCommit()) {
-                if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
-                    plugin.text().of(p, "you-cant-afford-a-new-shop",
-                        format(createCost, shop.location.world, shop.currency).orEmpty()).send()
-                } else {
-                    plugin.text().of(p, "purchase-failed").send()
-                    plugin.logger.severe("EconomyTransaction Failed, last error:" + transaction.lastError)
-                    plugin.logger.severe("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.")
+            transaction to transaction.failSafeCommit()
+        }.whenComplete { result, failure ->
+            val transaction = result?.first
+            val charged = failure == null && result?.second == true
+            OwnerThreads.atLocation(plugin, location, {
+                pendingCreations.remove(key)
+                if (!charged) {
+                    if (failure != null || transaction == null) {
+                        plugin.text().of(playerId, "purchase-failed").send()
+                        plugin.logger.log(Level.WARNING, "The shop creation fee at $location could not be charged", failure)
+                    } else if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
+                        plugin.text().of(playerId, "you-cant-afford-a-new-shop",
+                            format(createCost, world, shop.currency).orEmpty()).send()
+                    } else {
+                        plugin.text().of(playerId, "purchase-failed").send()
+                        plugin.logger.severe("EconomyTransaction Failed, last error:" + transaction.lastError)
+                        plugin.logger.severe("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.")
+                    }
+                    return@atLocation
                 }
-                return
-            }
-            economyTransaction = transaction
+                val creator = plugin.server.getPlayer(playerId)
+                if (creator == null || getShop(location) != null || !Util.canBeShop(location.block)) {
+                    plugin.text().of(playerId, "shop-creation-failed").send()
+                    refundFailedCreation(transaction, location)
+                    return@atLocation
+                }
+                finishCreation(creator, info, shop, transaction)
+            }, {
+                pendingCreations.remove(key)
+                if (charged) {
+                    plugin.text().of(playerId, "shop-creation-failed").send()
+                    refundFailedCreation(transaction, location)
+                }
+            })
         }
+    }
 
-        if (!createShop(shop, info, economyTransaction)) {
-            refundFailedCreation(economyTransaction, shop.location)
+    /** ショップの位置を所有するスレッドで作成を仕上げる。作れなければ作成費を返す */
+    private fun finishCreation(p: Player, info: Info, shop: ContainerShop, fee: EconomyTransaction?) {
+        if (!createShop(shop, info, fee)) {
+            refundFailedCreation(fee, shop.location)
             return
         }
         if (!plugin.config.getBoolean("shop.lock")) plugin.text().of(p, "shops-arent-locked").send()

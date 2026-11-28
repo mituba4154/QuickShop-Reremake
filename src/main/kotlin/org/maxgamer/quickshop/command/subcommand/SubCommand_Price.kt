@@ -19,15 +19,20 @@
 
 package org.maxgamer.quickshop.command.subcommand
 
+import org.bukkit.Location
+import org.bukkit.World
 import org.bukkit.entity.Player
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
+import org.maxgamer.quickshop.api.economy.AbstractEconomy
 import org.maxgamer.quickshop.api.economy.EconomyTransaction
 import org.maxgamer.quickshop.api.shop.PriceLimiterStatus
+import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.command.findLookingShop
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.shop.ContainerShop
 import org.maxgamer.quickshop.shop.SimplePriceLimiter
+import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.Util
 import java.util.logging.Level
@@ -68,17 +73,34 @@ class SubCommand_Price(private val plugin: QuickShop) : CommandHandler<Player> {
         }
         val world = requireNotNull(shop.location.world)
         val economy = requireNotNull(plugin.economy) { "Economy is not loaded" }
-        if (fee > 0) {
+        if (fee <= 0) {
+            applyPrice(sender, shop, price, economy, world)
+            return
+        }
+        // 手数料は経済キューで徴収し、成功したらショップのスレッドで価格を変える。変えられなければ手数料を返す
+        val payer = sender.uniqueId
+        val location = shop.location
+        val currency = shop.currency
+        val allowLoan = plugin.config.getBoolean("shop.allow-economy-loan", false)
+        plugin.economyDispatcher.submit("price change fee at $location") {
             val transaction = EconomyTransaction.builder()
-                .allowLoan(plugin.config.getBoolean("shop.allow-economy-loan", false))
+                .allowLoan(allowLoan)
                 .core(economy)
-                .from(sender.uniqueId)
+                .from(payer)
                 .amount(fee)
                 .world(world)
-                .currency(shop.currency)
+                .currency(currency)
                 .build()
-            if (!transaction.failSafeCommit()) {
-                val formattedFee = economy.format(fee, world, shop.currency)
+            transaction to transaction.failSafeCommit()
+        }.whenComplete { result, failure ->
+            val transaction = result?.first
+            if (failure != null || transaction == null) {
+                plugin.sendText(sender, "purchase-failed")
+                plugin.logger.log(Level.WARNING, "The price change fee could not be charged at $location", failure)
+                return@whenComplete
+            }
+            if (result.second != true) {
+                val formattedFee = economy.format(fee, world, currency)
                 if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
                     plugin.sendText(sender, "you-cant-afford-to-change-price", formattedFee)
                 } else {
@@ -88,9 +110,33 @@ class SubCommand_Price(private val plugin: QuickShop) : CommandHandler<Player> {
                         "QuickShop can't pay taxes to the configured tax account! Please set the tax account name in the config.yml to an existing player: ${transaction.lastError}"
                     )
                 }
-                return
+                return@whenComplete
+            }
+            OwnerThreads.atLocation(plugin, location, {
+                if (shop.isDeleted || plugin.shopManager.getShop(location, true) !== shop) {
+                    plugin.sendText(sender, "not-looking-at-shop")
+                    refundFee(transaction, location)
+                    return@atLocation
+                }
+                applyPrice(sender, shop, price, economy, world)
+            }, {
+                plugin.sendText(sender, "not-looking-at-shop")
+                refundFee(transaction, location)
+            })
+        }
+    }
+
+    private fun refundFee(transaction: EconomyTransaction, location: Location) {
+        transaction.compensateCompletedTransactionAsync().whenComplete { reversed, failure ->
+            if (failure != null || reversed != true) {
+                plugin.logger.log(Level.SEVERE, "Could not refund the price change fee at $location " +
+                    "(payer=${transaction.from}, amount=${transaction.amount}); manual correction is required.", failure)
             }
         }
+    }
+
+    /** ショップのスレッドで価格を変える */
+    private fun applyPrice(sender: Player, shop: Shop, price: Double, economy: AbstractEconomy, world: World) {
         // Update the shop
         shop.price = price
         shop.update()

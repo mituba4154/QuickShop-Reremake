@@ -25,6 +25,7 @@ import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.command.ensureCanManage
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.command.withLookingShop
+import org.maxgamer.quickshop.shop.trade.OwnerThreads
 
 class SubCommand_Currency(private val plugin: QuickShop) : CommandHandler<Player> {
     override fun onCommand(sender: Player, commandLabel: String, cmdArg: Array<String>) {
@@ -42,12 +43,22 @@ class SubCommand_Currency(private val plugin: QuickShop) : CommandHandler<Player
                 plugin.sendText(sender, "currency-not-support")
                 return
             }
-            if (!economy.hasCurrency(requireNotNull(shop.location.world), cmdArg[0])) {
-                plugin.sendText(sender, "currency-not-exists")
-                return
-            }
-            shop.currency = cmdArg[0]
-            plugin.sendText(sender, "currency-set", cmdArg[0])
+            // 通貨の照会は経済キューで行い、結果はショップのスレッドで反映する
+            val world = requireNotNull(shop.location.world)
+            val location = shop.location
+            val currency = cmdArg[0]
+            plugin.economyDispatcher.submit("currency lookup") { economy.hasCurrency(world, currency) }
+                .whenComplete { exists, _ ->
+                    if (exists != true) {
+                        plugin.sendText(sender, "currency-not-exists")
+                        return@whenComplete
+                    }
+                    OwnerThreads.atLocation(plugin, location, {
+                        if (shop.isDeleted) return@atLocation
+                        shop.currency = currency
+                        plugin.sendText(sender, "currency-set", currency)
+                    }, {})
+                }
         }
     }
 
