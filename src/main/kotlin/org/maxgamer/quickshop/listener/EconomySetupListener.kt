@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is EconomySetupListener.java
+ * This file is a part of project QuickShop, the name is EconomySetupListener.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,23 +17,20 @@
  *
  */
 
-package org.maxgamer.quickshop.listener;
+package org.maxgamer.quickshop.listener
 
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.server.PluginEnableEvent;
-import org.maxgamer.quickshop.QuickShop;
-import org.maxgamer.quickshop.util.reload.ReloadResult;
-import org.maxgamer.quickshop.util.reload.ReloadStatus;
+import org.bukkit.event.EventHandler
+import org.bukkit.event.server.PluginEnableEvent
+import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.util.reload.ReloadResult
+import org.maxgamer.quickshop.util.reload.ReloadStatus
 
-public class EconomySetupListener extends AbstractQSListener {
-    public EconomySetupListener(QuickShop plugin) {
-        super(plugin);
-    }
+class EconomySetupListener(plugin: QuickShop) : AbstractQSListener(plugin) {
 
     @EventHandler
-    public void onPluginEnable(PluginEnableEvent event) {
-        if (plugin.getEconomy() == null) {
-            plugin.loadEcon();
+    fun onPluginEnable(event: PluginEnableEvent) {
+        if (plugin.economy == null) {
+            plugin.loadEcon()
         }
     }
 
@@ -42,8 +39,5 @@ public class EconomySetupListener extends AbstractQSListener {
      *
      * @return Reloading success
      */
-    @Override
-    public ReloadResult reloadModule() {
-        return ReloadResult.builder().status(ReloadStatus.SUCCESS).build();
-    }
+    override fun reloadModule(): ReloadResult = ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
 }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is QSListener.java
+ * This file is a part of project QuickShop, the name is AbstractQSListener.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,31 +17,32 @@
  *
  */
 
-package org.maxgamer.quickshop.listener;
+package org.maxgamer.quickshop.listener
 
-import org.bukkit.event.HandlerList;
-import org.bukkit.event.Listener;
-import org.maxgamer.quickshop.QuickShop;
-import org.maxgamer.quickshop.util.reload.Reloadable;
+import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
+import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.util.reload.Reloadable
 
-public abstract class AbstractQSListener implements Listener, Reloadable {
-    protected final QuickShop plugin;
-    private volatile boolean isRegistered = false;
-    public AbstractQSListener(QuickShop plugin) {
-        this.plugin = plugin;
-        plugin.getReloadManager().register(this);
+abstract class AbstractQSListener(@JvmField protected val plugin: QuickShop) : Listener, Reloadable {
+    @Volatile
+    private var isRegistered = false
+
+    init {
+        plugin.reloadManager.register(this)
     }
 
-    public void register() {
+    open fun register() {
         if (!isRegistered) {
-            plugin.getServer().getPluginManager().registerEvents(this, plugin);
-            isRegistered = true;
+            plugin.server.pluginManager.registerEvents(this, plugin)
+            isRegistered = true
         }
     }
 
-    public void unregister() {
+    open fun unregister() {
         if (isRegistered) {
-            HandlerList.unregisterAll(this);
+            HandlerList.unregisterAll(this)
+            isRegistered = false
         }
     }
 }
