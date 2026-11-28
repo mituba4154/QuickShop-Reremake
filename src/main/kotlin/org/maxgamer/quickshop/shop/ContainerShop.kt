@@ -24,6 +24,7 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.md_5.bungee.chat.ComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.Sign
@@ -40,6 +41,7 @@ import org.bukkit.inventory.meta.Damageable
 import org.bukkit.plugin.Plugin
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.chat.ComponentPackage
+import org.maxgamer.quickshop.api.economy.AbstractEconomy
 import org.maxgamer.quickshop.api.event.ShopDeleteEvent
 import org.maxgamer.quickshop.api.event.ShopInventoryCalculateEvent
 import org.maxgamer.quickshop.api.event.ShopInventoryEvent
@@ -65,7 +67,6 @@ import org.maxgamer.quickshop.api.shop.ShopModerator
 import org.maxgamer.quickshop.api.shop.ShopType
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.Companion.fromLegacyText
-import org.maxgamer.quickshop.economy.EconomyLock
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PlayerFinder
 import org.maxgamer.quickshop.util.Util
@@ -425,42 +426,51 @@ open class ContainerShop : Shop {
         }
         val currency = this.currency
         val owner = this.owner
-        // イベントを発火するのでロックの外で解決する
+        // イベントを発火するので、ショップのスレッドで先に解決しておく
         val fundingAccount = if (plugin.config.getBoolean("shop.refund-from-tax-account-as-much-as-possible")) taxAccount else null
-        // 残高確認から引き落とし・入金までを他の取引と直列化する
-        val completed: Boolean? = EconomyLock.withLock({
-            var fundingDebited = 0.0
-            try {
-                if (fundingAccount != null) {
-                    val balance = economy.getBalance(fundingAccount, world, currency)
-                    if (balance.isFinite() && balance > 0) {
-                        val funding = minOf(cost, balance)
-                        if (economy.withdraw(fundingAccount, funding, world, currency)) {
-                            fundingDebited = funding
-                        } else {
-                            plugin.logger.warning("Could not debit the refund funding account for shop at $location. The server will fund the refund.")
-                        }
-                    }
-                }
-                if (economy.deposit(owner, cost, world, currency)) return@withLock true
-                plugin.logger.warning("The economy rejected the deletion refund for shop at $location")
-            } catch (failure: RuntimeException) {
-                plugin.logger.log(Level.WARNING, "Deletion refund failed for shop at $location", failure)
+        val position = location.toString()
+        // 返金は経済キューで行い、ショップのスレッドを待たせない。結果はショップに反映するものがないのでログだけ残す
+        plugin.economyDispatcher.submit("deletion refund for shop at $position") {
+            refundOnEconomyQueue(economy, fundingAccount, owner, cost, world, currency, position)
+        }.whenComplete { _, failure ->
+            if (failure != null) {
+                plugin.logger.log(Level.SEVERE, "The deletion refund for shop at $position was not paid (cost=$cost, owner=$owner).", failure)
             }
-            if (fundingDebited > 0) {
-                try {
-                    if (!economy.deposit(fundingAccount!!, fundingDebited, world, currency)) {
-                        plugin.logger.severe("Could not restore refund funding for shop at $location")
-                    }
-                } catch (failure: RuntimeException) {
-                    plugin.logger.log(Level.SEVERE, "Could not restore refund funding for shop at $location", failure)
-                }
-            }
-            false
-        }, { null })
-        if (completed == null) {
-            plugin.logger.warning("Timed out waiting for the economy; the deletion refund for shop at $location was not paid.")
         }
+    }
+
+    /** 経済キューのスレッドで呼ぶ。残高確認から引き落とし・入金までを他の経済処理と直列に行う */
+    private fun refundOnEconomyQueue(
+        economy: AbstractEconomy, fundingAccount: UUID?, owner: UUID, cost: Double, world: World, currency: String?, position: String
+    ): Boolean {
+        var fundingDebited = 0.0
+        try {
+            if (fundingAccount != null) {
+                val balance = economy.getBalance(fundingAccount, world, currency)
+                if (balance.isFinite() && balance > 0) {
+                    val funding = minOf(cost, balance)
+                    if (economy.withdraw(fundingAccount, funding, world, currency)) {
+                        fundingDebited = funding
+                    } else {
+                        plugin.logger.warning("Could not debit the refund funding account for shop at $position. The server will fund the refund.")
+                    }
+                }
+            }
+            if (economy.deposit(owner, cost, world, currency)) return true
+            plugin.logger.warning("The economy rejected the deletion refund for shop at $position")
+        } catch (failure: RuntimeException) {
+            plugin.logger.log(Level.WARNING, "Deletion refund failed for shop at $position", failure)
+        }
+        if (fundingDebited > 0) {
+            try {
+                if (!economy.deposit(fundingAccount!!, fundingDebited, world, currency)) {
+                    plugin.logger.severe("Could not restore refund funding for shop at $position")
+                }
+            } catch (failure: RuntimeException) {
+                plugin.logger.log(Level.SEVERE, "Could not restore refund funding for shop at $position", failure)
+            }
+        }
+        return false
     }
 
     override fun isAttached(b: Block): Boolean {

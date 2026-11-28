@@ -59,6 +59,7 @@ import org.maxgamer.quickshop.database.DatabaseManager
 import org.maxgamer.quickshop.database.MySQLCore
 import org.maxgamer.quickshop.database.SQLiteCore
 import org.maxgamer.quickshop.database.SimpleDatabaseHelper
+import org.maxgamer.quickshop.economy.EconomyDispatcher
 import org.maxgamer.quickshop.economy.Economy_GemsEconomy
 import org.maxgamer.quickshop.economy.Economy_TNE
 import org.maxgamer.quickshop.economy.Economy_Vault
@@ -191,6 +192,9 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     @Volatile
     var economy: AbstractEconomy? = null
         private set
+
+    /** QuickShop 内部の経済処理を直列に実行するキュー（GlobalRegionScheduler 上） */
+    val economyDispatcher = EconomyDispatcher(this)
 
     @Volatile
     var logWatcher: LogWatcher? = null
@@ -600,6 +604,11 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         timerTaskList.clear()
         if (::calendarWatcher.isInitialized) {
             calendarWatcher.stop()
+        }
+        // 実行前の経済処理は実行しない（無効化後にタスクを動かさない）
+        val cancelledEconomyCalls = economyDispatcher.stop()
+        if (cancelledEconomyCalls > 0) {
+            logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
         }
         Bukkit.getGlobalRegionScheduler().cancelTasks(this)
         Bukkit.getAsyncScheduler().cancelTasks(this)
@@ -1631,6 +1640,11 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         this.bootError = bootError
         if (unregisterListeners) {
             HandlerList.unregisterAll(this)
+        }
+        // 実行前の経済処理は実行しない（無効化後にタスクを動かさない）
+        val cancelledEconomyCalls = economyDispatcher.stop()
+        if (cancelledEconomyCalls > 0) {
+            logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
         }
         Bukkit.getGlobalRegionScheduler().cancelTasks(this)
         Bukkit.getAsyncScheduler().cancelTasks(this)

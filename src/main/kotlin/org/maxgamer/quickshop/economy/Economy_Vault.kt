@@ -119,7 +119,7 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         if (!isValid) {
             return false
         }
-        return EconomyLock.withLock({ depositLocked(trader, amount) }, { false })
+        return depositLocked(trader, amount)
     }
 
     private fun depositLocked(trader: OfflinePlayer, amount: Double): Boolean {
@@ -174,14 +174,12 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         if (player.name == null) {
             return 0.0
         }
-        return EconomyLock.withLock({
-            try {
-                requireNotNull(vault).getBalance(player)
-            } catch (t: Exception) {
-                plugin.logger.log(Level.WARNING, ERROR_MESSAGE.format(providerName), t)
-                0.0
-            }
-        }, { 0.0 })
+        return try {
+            requireNotNull(vault).getBalance(player)
+        } catch (t: Exception) {
+            plugin.logger.log(Level.WARNING, ERROR_MESSAGE.format(providerName), t)
+            0.0
+        }
     }
 
     override fun withdraw(name: UUID, amount: Double, world: World, currency: String?): Boolean {
@@ -195,8 +193,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         if (!isValid) {
             return false
         }
-        // 残高確認と引き落としの間に別の取引が割り込まないようにする。
-        return EconomyLock.withLock({ withdrawLocked(trader, amount, world, currency) }, { false })
+        // 残高確認と引き落としの間の割り込みは、呼び出し側の直列化（EconomyDispatcher）で防ぐ。
+        return withdrawLocked(trader, amount, world, currency)
     }
 
     private fun withdrawLocked(trader: OfflinePlayer, amount: Double, world: World, currency: String?): Boolean {

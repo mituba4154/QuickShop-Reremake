@@ -53,15 +53,13 @@ class Economy_Reserve @Deprecated("Reserve support is deprecated") constructor(
         }
     }
 
-    private inline fun <T> call(fallback: T, crossinline action: (EconomyAPI) -> T): T =
-        EconomyLock.withLock({
-            try {
-                action(requireNotNull(reserve))
-            } catch (throwable: Exception) {
-                plugin.logger.log(Level.WARNING, ERROR_MSG, throwable)
-                fallback
-            }
-        }, { fallback })
+    private inline fun <T> call(fallback: T, action: (EconomyAPI) -> T): T =
+        try {
+            action(requireNotNull(reserve))
+        } catch (throwable: Exception) {
+            plugin.logger.log(Level.WARNING, ERROR_MSG, throwable)
+            fallback
+        }
 
     @Deprecated("Reserve support is deprecated")
     override fun deposit(name: UUID, amount: Double, world: World, currency: String?): Boolean =

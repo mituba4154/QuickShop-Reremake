@@ -89,14 +89,12 @@ class Economy_TNE(override val plugin: QuickShop) : AbstractEconomy() {
             return false
         }
         val decimal = BigDecimal.valueOf(amount)
-        return EconomyLock.withLock({
-            val tneCurrency = getCurrency(world, currency)
-            if (!tne.canAddHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)) {
-                false
-            } else {
-                tne.addHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)
-            }
-        }, { false })
+        val tneCurrency = getCurrency(world, currency)
+        return if (!tne.canAddHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)) {
+            false
+        } else {
+            tne.addHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)
+        }
     }
 
     /**
@@ -136,14 +134,12 @@ class Economy_TNE(override val plugin: QuickShop) : AbstractEconomy() {
         if (!isValid || tne == null) {
             return 0.0
         }
-        return EconomyLock.withLock({
-            val tneCurrency = getCurrency(world, currency)
-            if (tneCurrency != null) {
-                tne.getHoldings(player.name, tneCurrency).toDouble()
-            } else {
-                tne.getHoldings(player.name, world.name).toDouble()
-            }
-        }, { 0.0 })
+        val tneCurrency = getCurrency(world, currency)
+        return if (tneCurrency != null) {
+            tne.getHoldings(player.name, tneCurrency).toDouble()
+        } else {
+            tne.getHoldings(player.name, world.name).toDouble()
+        }
     }
 
     /**
@@ -171,14 +167,12 @@ class Economy_TNE(override val plugin: QuickShop) : AbstractEconomy() {
             return false
         }
         val decimal = BigDecimal.valueOf(amount)
-        return EconomyLock.withLock({
-            val tneCurrency = getCurrency(world, currency)
-            if (!tne.canRemoveHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)) {
-                false
-            } else {
-                tne.removeHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)
-            }
-        }, { false })
+        val tneCurrency = getCurrency(world, currency)
+        return if (!tne.canRemoveHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)) {
+            false
+        } else {
+            tne.removeHoldings(trader.uniqueId.toString(), decimal, tneCurrency, world.name)
+        }
     }
 
     /**

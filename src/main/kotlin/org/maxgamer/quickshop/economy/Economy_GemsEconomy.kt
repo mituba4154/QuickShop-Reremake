@@ -82,15 +82,13 @@ class Economy_GemsEconomy(override val plugin: QuickShop) : AbstractEconomy() {
         if (currency == null) null else requireNotNull(findCurrency).invoke(api, currency)
 
     private fun changeBalance(operation: Method?, owner: UUID, amount: Double, currency: String?): Boolean =
-        EconomyLock.withLock({
-            try {
-                requireNotNull(operation).invoke(api, owner, amount, getCurrency(currency))
-                true
-            } catch (exception: ReflectiveOperationException) {
-                plugin.logger.log(Level.WARNING, "GemsEconomy balance change failed", exception)
-                false
-            }
-        }, { false })
+        try {
+            requireNotNull(operation).invoke(api, owner, amount, getCurrency(currency))
+            true
+        } catch (exception: ReflectiveOperationException) {
+            plugin.logger.log(Level.WARNING, "GemsEconomy balance change failed", exception)
+            false
+        }
 
     /**
      * Deposits a given amount of money from thin air to the given username.
@@ -143,14 +141,12 @@ class Economy_GemsEconomy(override val plugin: QuickShop) : AbstractEconomy() {
         if (!isValid) {
             return 0.0
         }
-        return EconomyLock.withLock({
-            try {
-                (requireNotNull(balance).invoke(api, name, getCurrency(currency)) as Number).toDouble()
-            } catch (exception: ReflectiveOperationException) {
-                plugin.logger.log(Level.WARNING, "GemsEconomy balance lookup failed", exception)
-                Double.NaN
-            }
-        }, { Double.NaN })
+        return try {
+            (requireNotNull(balance).invoke(api, name, getCurrency(currency)) as Number).toDouble()
+        } catch (exception: ReflectiveOperationException) {
+            plugin.logger.log(Level.WARNING, "GemsEconomy balance lookup failed", exception)
+            Double.NaN
+        }
     }
 
     /**
@@ -175,15 +171,13 @@ class Economy_GemsEconomy(override val plugin: QuickShop) : AbstractEconomy() {
         if (!isValid) {
             return false
         }
-        // 残高確認と引き落としの間に別の取引が割り込まないようにする。
-        return EconomyLock.withLock({
-            // NaN（照会失敗）も残高不足として扱う。
-            if (!allowLoan && !(getBalance(name, world, currency) >= amount)) {
-                false
-            } else {
-                changeBalance(withdraw, name, amount, currency)
-            }
-        }, { false })
+        // 残高確認と引き落としの間の割り込みは、呼び出し側の直列化（EconomyDispatcher）で防ぐ。
+        // NaN（照会失敗）も残高不足として扱う。
+        return if (!allowLoan && !(getBalance(name, world, currency) >= amount)) {
+            false
+        } else {
+            changeBalance(withdraw, name, amount, currency)
+        }
     }
 
     /**

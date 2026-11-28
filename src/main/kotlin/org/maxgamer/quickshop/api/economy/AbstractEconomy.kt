@@ -21,7 +21,6 @@ package org.maxgamer.quickshop.api.economy
 
 import org.bukkit.World
 import org.maxgamer.quickshop.QuickShop
-import org.maxgamer.quickshop.economy.EconomyLock
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.util.reload.Reloadable
@@ -49,23 +48,21 @@ abstract class AbstractEconomy : EconomyCore, Reloadable {
         if (!isValid) {
             return false
         }
-        // 残高確認から入金・返金までを一つの単位として直列化する。
-        return EconomyLock.withLock({
-            if (getBalance(from, world, currency) < amount || !withdraw(from, amount, world, currency)) {
-                return@withLock false
-            }
-            if (deposit(to, amount, world, currency)) {
-                return@withLock true
-            }
-            // 入金に失敗したので引き落とし分を返す。
-            if (!deposit(from, amount, world, currency)) {
-                QuickShop.getInstance().logger.severe(
-                    "Economy transfer refund failed: $amount was withdrawn from $from but could not be deposited to $to " +
-                        "nor refunded (world=${world.name}, currency=$currency)"
-                )
-            }
-            false
-        }, { false })
+        // 直列化は呼び出し側（QuickShop 内部では EconomyDispatcher のキュー）が担う。
+        if (getBalance(from, world, currency) < amount || !withdraw(from, amount, world, currency)) {
+            return false
+        }
+        if (deposit(to, amount, world, currency)) {
+            return true
+        }
+        // 入金に失敗したので引き落とし分を返す。
+        if (!deposit(from, amount, world, currency)) {
+            QuickShop.getInstance().logger.severe(
+                "Economy transfer refund failed: $amount was withdrawn from $from but could not be deposited to $to " +
+                    "nor refunded (world=${world.name}, currency=$currency)"
+            )
+        }
+        return false
     }
 
     override val name: String

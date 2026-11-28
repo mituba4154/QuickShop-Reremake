@@ -22,13 +22,13 @@ package org.maxgamer.quickshop.api.economy
 import org.bukkit.World
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.event.EconomyCommitEvent
-import org.maxgamer.quickshop.economy.EconomyLock
 import org.maxgamer.quickshop.economy.Trader
 import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.JsonUtil
 import org.maxgamer.quickshop.util.Util
 import org.maxgamer.quickshop.util.logging.container.EconomyTransactionLog
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.logging.Level
 
 /**
@@ -175,12 +175,10 @@ open class EconomyTransaction(
             lastError = "Plugin cancelled this transaction."
             return false
         }
-        // 残高確認から入出金までを直列化し、別スレッドの取引が間に割り込まないようにする。
-        // 外部経済プロバイダーのスレッド安全性は仮定しない。コールバックはロックを放してから呼ぶ。
-        val outcome = EconomyLock.withLock({ commitLocked() }, {
-            lastError = "Timed out waiting for other economy transactions to finish."
-            CommitOutcome.FAILED
-        })
+        // QuickShop 内部の取引は EconomyDispatcher の直列キュー上でここに来るので、残高確認から入出金までの間に
+        // QuickShop の別の取引が割り込むことはない。キュー外（外部アドオン）から同期的に呼ばれた場合は
+        // 呼び出し元のスレッドでそのまま実行し、プロバイダーのスレッド安全性はその呼び出し元の責任とする。
+        val outcome = commitLocked()
         when (outcome) {
             CommitOutcome.FAILED -> {
                 callback.onFailed(this)
@@ -248,14 +246,7 @@ open class EconomyTransaction(
         if (steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps
         }
-        val locked = EconomyLock.withLock({
-            rollbackLocked(continueWhenFailed, rollbackSteps)
-            true
-        }, { false })
-        if (!locked) {
-            plugin.logger.severe("Economy rollback could not start because other economy transactions did not finish in time. ${describe()}")
-            return rollbackSteps
-        }
+        rollbackLocked(continueWhenFailed, rollbackSteps)
         val failedSteps = ArrayList<String>(3)
         if (taxDeposited && !taxReclaimed) {
             failedSteps.add("reclaim tax $tax from ${taxer?.uniqueId}")
@@ -328,6 +319,28 @@ open class EconomyTransaction(
         rollback(true)
         return (from == null || withdrawalRefunded) && (to == null || depositReclaimed) && (!taxDeposited || taxReclaimed)
     }
+
+    /**
+     * [failSafeCommit] を QuickShop の経済キューで実行する（呼び出しスレッドを止めない）。
+     *
+     * 結果はキューのスレッド（Paper ではメインスレッド、Folia ではグローバルリージョン）で完了する。
+     * ブロックやエンティティに触れる続きの処理は、呼び出し側が所有スレッドへスケジュールし直すこと。
+     * キューが停止していれば実行せずに例外で完了する。
+     */
+    open fun failSafeCommitAsync(): CompletableFuture<Boolean> =
+        plugin.economyDispatcher.submit("fail-safe commit ${describe()}") { failSafeCommit() }
+
+    /**
+     * [commit] を QuickShop の経済キューで実行する。スレッドの扱いは [failSafeCommitAsync] と同じ。
+     */
+    open fun commitAsync(): CompletableFuture<Boolean> =
+        plugin.economyDispatcher.submit("commit ${describe()}") { commit() }
+
+    /**
+     * [compensateCompletedTransaction] を QuickShop の経済キューで実行する。スレッドの扱いは [failSafeCommitAsync] と同じ。
+     */
+    open fun compensateCompletedTransactionAsync(): CompletableFuture<Boolean> =
+        plugin.economyDispatcher.submit("compensate ${describe()}") { compensateCompletedTransaction() }
 
     private enum class CommitOutcome {
         SUCCESS,
