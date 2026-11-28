@@ -73,7 +73,6 @@ import org.maxgamer.quickshop.api.shop.ShopInfoStorage;
 import org.maxgamer.quickshop.api.shop.ShopModerator;
 import org.maxgamer.quickshop.api.shop.ShopType;
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat;
-import org.maxgamer.quickshop.economy.Trader;
 import org.maxgamer.quickshop.util.GameVersion;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.PlayerFinder;
@@ -86,6 +85,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 import static org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.fromLegacyText;
@@ -119,6 +119,7 @@ public class ContainerShop implements Shop {
     private volatile boolean isLoaded = false;
     @EqualsAndHashCode.Exclude
     private volatile boolean isDeleted = false;
+    private final AtomicBoolean deleting = new AtomicBoolean();
     @EqualsAndHashCode.Exclude
     private volatile boolean isLeftShop = false;
     @EqualsAndHashCode.Exclude
@@ -507,62 +508,87 @@ public class ContainerShop implements Shop {
 
     void delete(boolean memoryOnly, boolean refund) {
         Util.ensureThread(false);
-        if (isDeleted) {
+        if (isDeleted || !deleting.compareAndSet(false, true)) {
             return;
         }
-        // Get a copy of the attached shop to save it from deletion
-        ContainerShop neighbor = getAttachedShop();
-        setDirty();
-        ShopDeleteEvent shopDeleteEvent = new ShopDeleteEvent(this, memoryOnly);
-        if (Util.fireCancellableEvent(shopDeleteEvent)) {
-            Util.debugLog("Shop deletion was canceled because a plugin canceled it.");
-            return;
-        }
-        isDeleted = true;
-        // Unload the shop
-        if (isLoaded) {
-            this.onUnload();
-        }
-        if (memoryOnly) {
-            // Delete it from memory
-            plugin.getShopManager().removeShop(this);
-        } else {
-            // Delete the signs around it
-            for (Sign s : this.getSigns()) {
-                s.getBlock().setType(Material.AIR);
+        try {
+            ContainerShop neighbor = getAttachedShop();
+            setDirty();
+            if (Util.fireCancellableEvent(new ShopDeleteEvent(this, memoryOnly))) {
+                Util.debugLog("Shop deletion was canceled because a plugin canceled it.");
+                return;
             }
-            // Delete it from the database
-            // Refund if necessary
-            if (refund) {
-                final EconomyCore economyCore = plugin.getEconomy();
-                final double cost = plugin.getConfig().getDouble("shop.cost");
-                final World world = Objects.requireNonNull(getLocation().getWorld());
-                final String currency = getCurrency();
-                if (plugin.getConfig().getBoolean("shop.refund-from-tax-account-as-much-as-possible")) {
-                    double balanceShouldTake;
-                    if (taxAccount != null) {
-                        balanceShouldTake = Math.max(0, Math.min(cost, economyCore.getBalance(taxAccount, world, currency)));
-                        if (balanceShouldTake != 0) {
-                            economyCore.withdraw(taxAccount, balanceShouldTake, world, currency);
-                        }
-                    } else {
-                        Trader taxDefaultTrader = ((SimpleShopManager) plugin.getShopManager()).getCacheTaxAccount();
-                        if (taxDefaultTrader != null) {
-                            balanceShouldTake = Math.max(0, Math.min(cost, economyCore.getBalance(taxDefaultTrader, world, currency)));
-                            if (balanceShouldTake != 0) {
-                                economyCore.withdraw(taxDefaultTrader, balanceShouldTake, world, currency);
-                            }
+            isDeleted = true;
+            if (isLoaded) {
+                this.onUnload();
+            }
+            if (!memoryOnly) {
+                for (Sign sign : this.getSigns()) {
+                    sign.getBlock().setType(Material.AIR);
+                }
+            }
+            plugin.getShopManager().removeShop(this);
+            if (!memoryOnly) {
+                plugin.getDatabaseHelper().removeShop(this);
+                if (refund) {
+                    refundOnDeletion();
+                }
+            }
+            if (neighbor != null) {
+                neighbor.refresh();
+            }
+        } finally {
+            deleting.set(false);
+        }
+    }
+
+    private void refundOnDeletion() {
+        double cost = plugin.getConfig().getDouble("shop.cost");
+        EconomyCore economy = plugin.getEconomy();
+        World world = getLocation().getWorld();
+        if (cost == 0) {
+            return;
+        }
+        if (economy == null || world == null || !Double.isFinite(cost) || cost < 0) {
+            plugin.getLogger().warning("Cannot refund shop deletion at " + location + " because the economy or fee is invalid.");
+            return;
+        }
+
+        String currency = getCurrency();
+        UUID owner = getOwner();
+        UUID fundingAccount = null;
+        double fundingDebited = 0;
+        try {
+            if (plugin.getConfig().getBoolean("shop.refund-from-tax-account-as-much-as-possible")) {
+                fundingAccount = getTaxAccount();
+                if (fundingAccount != null) {
+                    double balance = economy.getBalance(fundingAccount, world, currency);
+                    if (Double.isFinite(balance) && balance > 0) {
+                        double funding = Math.min(cost, balance);
+                        if (economy.withdraw(fundingAccount, funding, world, currency)) {
+                            fundingDebited = funding;
+                        } else {
+                            plugin.getLogger().warning("Could not debit the refund funding account for shop at " + location
+                                    + ". The server will fund the refund.");
                         }
                     }
                 }
-                economyCore.deposit(this.getOwner(), cost, world, currency);
             }
-            plugin.getShopManager().removeShop(this);
-            plugin.getDatabaseHelper().removeShop(this);
+            if (economy.deposit(owner, cost, world, currency)) {
+                return;
+            }
+            plugin.getLogger().warning("The economy rejected the deletion refund for shop at " + location);
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(Level.WARNING, "Deletion refund failed for shop at " + location, failure);
         }
-        // Use that copy we saved earlier (which is now deleted) to refresh it's now alone neighbor
-        if (neighbor != null) {
-            neighbor.refresh();
+        if (fundingDebited > 0) {
+            try {
+                if (!economy.deposit(fundingAccount, fundingDebited, world, currency)) {
+                    plugin.getLogger().severe("Could not restore refund funding for shop at " + location);
+                }
+            } catch (RuntimeException failure) {
+                plugin.getLogger().log(Level.SEVERE, "Could not restore refund funding for shop at " + location, failure);
+            }
         }
     }
 
@@ -718,7 +744,8 @@ public class ContainerShop implements Shop {
                 amount -= stackSize;
             }
         } else {
-            ItemStack[] chestContents = Objects.requireNonNull(this.getInventory()).getContents();
+            Inventory chestInventory = Objects.requireNonNull(this.getInventory(), "Shop inventory is unavailable");
+            ItemStack[] chestContents = chestInventory.getContents();
             for (int i = 0; amount > 0 && i < chestContents.length; i++) {
                 // Can't clone it here, it could be null
                 ItemStack item = chestContents[i];
@@ -740,7 +767,7 @@ public class ContainerShop implements Shop {
                 }
             }
             // We now have to update the chests inventory manually.
-            this.getInventory().setContents(chestContents);
+            chestInventory.setContents(chestContents);
             //Update sign
             this.setSignText();
             if (attachedShop != null) {

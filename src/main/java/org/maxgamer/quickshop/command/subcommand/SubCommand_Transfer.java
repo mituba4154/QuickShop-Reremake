@@ -55,21 +55,20 @@ public class SubCommand_Transfer implements CommandHandler<Player> {
                 targetPlayerName = "null";
             }
             final UUID targetPlayerUUID = targetPlayer.getUuid();
-            List<Shop> shopList = plugin.getShopManager().getPlayerAllShops(sender.getUniqueId());
+            List<Shop> shopList = plugin.getShopManager().getPlayerAllShops(sender.getUniqueId()).stream()
+                    .filter(shop -> !shop.isBuying() && !targetPlayerUUID.equals(shop.getOwner())).toList();
             if (plugin.isLimit()) {
                 final Player player = plugin.getServer().getPlayer(targetPlayerUUID);
                 if (player == null) {
                     plugin.text().of(sender, "unknown-player").send();
                     return;
                 }
-                if (!checkAndSendLimitMessage(player, sender, shopList.size())) {
+                if (!checkAndSendLimitMessage(player, sender, shopList)) {
                     return;
                 }
             }
             for (Shop shop : shopList) {
-                if (!shop.isBuying()) {
-                    shop.setOwner(targetPlayerUUID);
-                }
+                shop.setOwner(targetPlayerUUID);
             }
             plugin.text().of(sender, "command.transfer-success", Integer.toString(shopList.size()), targetPlayerName).send();
         } else if (cmdArg.length == 2) {
@@ -98,14 +97,15 @@ public class SubCommand_Transfer implements CommandHandler<Player> {
                 targetPlayerName = "null";
             }
             final UUID targetPlayerUUID = targetPlayer.getUuid();
-            List<Shop> shopList = plugin.getShopManager().getPlayerAllShops(fromPlayer.getUuid());
+            List<Shop> shopList = plugin.getShopManager().getPlayerAllShops(fromPlayer.getUuid()).stream()
+                    .filter(shop -> !targetPlayerUUID.equals(shop.getOwner())).toList();
             if (plugin.isLimit()) {
                 final Player player = plugin.getServer().getPlayer(targetPlayerUUID);
                 if (player == null) {
                     plugin.text().of(sender, "unknown-player").send();
                     return;
                 }
-                if (!checkAndSendLimitMessage(player, sender, shopList.size())) {
+                if (!checkAndSendLimitMessage(player, sender, shopList)) {
                     return;
                 }
             }
@@ -119,10 +119,11 @@ public class SubCommand_Transfer implements CommandHandler<Player> {
         }
     }
 
-    private boolean checkAndSendLimitMessage(Player checkingPlayer, CommandSender commandSender, int increment) {
+    private boolean checkAndSendLimitMessage(Player checkingPlayer, CommandSender commandSender, List<Shop> incoming) {
         if (plugin.isLimit()) {
             int owned = 0;
-            if (plugin.getConfig().getBoolean("limits.old-algorithm")) {
+            boolean countUnlimited = plugin.getConfig().getBoolean("limits.old-algorithm");
+            if (countUnlimited) {
                 owned = plugin.getShopManager().getPlayerAllShops(checkingPlayer.getUniqueId()).size();
             } else {
                 for (final Shop shop : plugin.getShopManager().getPlayerAllShops(checkingPlayer.getUniqueId())) {
@@ -132,8 +133,9 @@ public class SubCommand_Transfer implements CommandHandler<Player> {
                 }
             }
             int max = plugin.getShopLimit(checkingPlayer);
-            if (owned + increment <= max) {
-                plugin.text().of(commandSender, "reached-maximum-other-can-hold", String.valueOf(owned + increment), String.valueOf(max)).send();
+            long incomingCount = countUnlimited ? incoming.size() : incoming.stream().filter(shop -> !shop.isUnlimited()).count();
+            if (incomingCount > 0 && owned + incomingCount > max) {
+                plugin.text().of(commandSender, "reached-maximum-other-can-hold", String.valueOf(owned + incomingCount), String.valueOf(max)).send();
                 return false;
             }
         }

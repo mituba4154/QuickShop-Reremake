@@ -91,15 +91,18 @@ public class SubCommand_Create implements CommandHandler<Player> {
                 plugin.text().of(sender, "item-not-exist", cmdArg[1]).send();
                 return;
             }
-            if (cmdArg.length > 2 && QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.stack") && plugin.isAllowStack()) {
+            if (cmdArg.length > 2 && QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.stacks") && plugin.isAllowStack()) {
                 try {
                     int amount = Integer.parseInt(cmdArg[2]);
-                    if (amount < 1) {
-                        amount = 1;
+                    int maximum = Math.max(1, Util.getItemMaxStackSize(material));
+                    if (amount < 1 || amount > maximum) {
+                        plugin.text().of(sender, "not-a-valid-amount", cmdArg[2]).send();
+                        return;
                     }
                     item = new ItemStack(material, amount);
-                } catch (NumberFormatException e) {
-                    item = new ItemStack(material, 1);
+                } catch (NumberFormatException failure) {
+                    plugin.text().of(sender, "not-a-number", cmdArg[2]).send();
+                    return;
                 }
             } else {
                 item = new ItemStack(material, 1);

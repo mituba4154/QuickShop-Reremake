@@ -163,6 +163,7 @@ public class SimpleDatabaseHelper implements DatabaseHelper, Reloadable {
 
         try {
             String table = manager.getDatabase().getTablePrefix() + tableName;
+            DatabaseManager.validateIdentifier(columnName);
             if (manager.hasColumn(table, columnName)) {
                 return false;
             }
