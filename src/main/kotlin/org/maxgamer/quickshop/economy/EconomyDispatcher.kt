@@ -21,6 +21,7 @@ package org.maxgamer.quickshop.economy
 
 import org.bukkit.Bukkit
 import org.bukkit.plugin.Plugin
+import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -71,7 +72,7 @@ class EconomyDispatcher(private val plugin: Plugin) {
             job.future.completeExceptionally(CancellationException("The QuickShop economy queue is stopped: $description"))
             return job.future
         }
-        if (!FOLIA && Bukkit.isPrimaryThread()) {
+        if (!Util.isFolia() && Bukkit.isPrimaryThread()) {
             // Paper のメインスレッド = キューの実行スレッド。待たせずにその場で処理する
             drain(Long.MAX_VALUE)
         } else {
@@ -155,14 +156,5 @@ class EconomyDispatcher(private val plugin: Plugin) {
 
     companion object {
         private val TICK_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(40)
-
-        /** Folia（リージョン化されたサーバー）かどうか。Paper では isPrimaryThread がキューの実行スレッドと一致する */
-        @JvmField
-        val FOLIA: Boolean = try {
-            Class.forName("io.papermc.paper.threadedregions.RegionizedServer")
-            true
-        } catch (_: ClassNotFoundException) {
-            false
-        }
     }
 }

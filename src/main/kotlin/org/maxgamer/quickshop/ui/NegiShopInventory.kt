@@ -288,8 +288,7 @@ object NegiShopInventory {
             }
         }
         if (meta is PotionMeta) {
-            @Suppress("DEPRECATION")
-            val baseEffect = meta.basePotionData?.type?.effectType
+            val baseEffect = Util.getBaseEffectType(meta)
             if (baseEffect != null) {
                 document.addBody(UiTextBlock.of(Component.text(MsgUtil.getPotioni18n(baseEffect))))
             }

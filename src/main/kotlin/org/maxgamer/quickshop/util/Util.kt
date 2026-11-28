@@ -456,8 +456,10 @@ object Util {
         return null
     }
 
+    /** ポーションの基本効果。1.20.2 以降は basePotionType、1.20.1 は旧 PotionData を使う */
     @Suppress("DEPRECATION")
-    private fun getBaseEffectType(meta: PotionMeta): PotionEffectType? = try {
+    @JvmStatic
+    fun getBaseEffectType(meta: PotionMeta): PotionEffectType? = try {
         if (hasBasePotionType) meta.basePotionType?.effectType else meta.basePotionData?.type?.effectType
     } catch (_: RuntimeException) {
         null
