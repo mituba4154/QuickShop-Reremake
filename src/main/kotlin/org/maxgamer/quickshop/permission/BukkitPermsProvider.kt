@@ -32,14 +32,4 @@ class BukkitPermsProvider : PermissionProvider {
 
     override val name: String
         get() = "Bukkit"
-
-    /**
-     * Get the debug infos in provider
-     *
-     * @param sender     CommandSender
-     * @param permission The permission want to check
-     * @return Debug Infos
-     */
-    fun getDebugInfo(sender: CommandSender, permission: String): PermissionInformationContainer =
-        PermissionInformationContainer(sender, permission, null, null)
 }

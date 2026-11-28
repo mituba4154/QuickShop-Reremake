@@ -111,7 +111,6 @@ import org.maxgamer.quickshop.watcher.LogWatcher
 import org.maxgamer.quickshop.watcher.OngoingFeeWatcher
 import org.maxgamer.quickshop.watcher.ShopContainerWatcher
 import org.maxgamer.quickshop.watcher.SignUpdateWatcher
-import org.maxgamer.quickshop.watcher.TpsWatcher
 import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
@@ -166,7 +165,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
 
     val reloadManager = ReloadManager()
     val quickChat: QuickChat = BungeeQuickChat(this)
-    val tpsWatcher = TpsWatcher()
 
     /** null でなければ起動を中断しており、/qs でこのエラーを表示する */
     var bootError: BootError? = null
@@ -680,7 +678,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     }
 
     private fun runtimeCheck(stage: EnvCheckEntry.Stage) {
-        testing = true
         val checker = EnvironmentChecker(this)
         environmentChecker = checker
         val report = checker.run(stage)
@@ -704,7 +701,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             CheckResult.KILL_SERVER -> killServer(checker)
             else -> {}
         }
-        testing = false
     }
 
     /** 改ざんや感染の兆候を検出したとき、報告書を残してサーバープロセスを止める */
@@ -1730,10 +1726,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         private lateinit var permissionManagerInstance: PermissionManager
         private var loaded = false
 
-        /** 実行環境の確認中か */
-        @Volatile
-        private var testing = false
-
         /**
          * 現在有効な QuickShop のインスタンス。
          * 必要な場合以外はコンストラクタなどで受け取ったインスタンスを使うこと。
@@ -1764,8 +1756,5 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
          */
         @JvmStatic
         fun getFork(): String = "Reremake"
-
-        @JvmStatic
-        fun isTesting(): Boolean = testing
     }
 }

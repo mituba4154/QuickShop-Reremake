@@ -127,12 +127,6 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
         viewers.clear()
     }
 
-    fun sendFakeItemToAll() {
-        val state = activeDisplay ?: return
-        val world = Bukkit.getWorld(state.chunk.world) ?: return
-        for (player in world.getPlayersSeeingChunk(state.chunk.x, state.chunk.z)) sendFakeItem(player)
-    }
-
     @Synchronized
     fun sendFakeItem(player: Player) {
         val state = activeDisplay ?: return

@@ -10,9 +10,4 @@ interface MojangApiMirror {
      * https://resources.download.minecraft.net
      */
     val resourcesDownloadRoot: String
-
-    /**
-     * https://libraries.minecraft.net
-     */
-    val librariesRoot: String
 }

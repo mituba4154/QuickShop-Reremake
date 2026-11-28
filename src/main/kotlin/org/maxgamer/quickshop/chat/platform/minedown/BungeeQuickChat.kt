@@ -198,10 +198,6 @@ class BungeeQuickChat(private val plugin: QuickShop) : QuickChat {
             for (component in components) append(component)
         }
 
-        fun append(text: String): BungeeComponentBuilder = apply {
-            append(text, if (builder.cursor == -1) ComponentBuilder.FormatRetention.EVENTS else ComponentBuilder.FormatRetention.ALL)
-        }
-
         fun appendLegacy(vararg text: String): BungeeComponentBuilder = apply {
             if (text.isEmpty()) return this
             append(fromLegacyText(text.joinToString("")), ComponentBuilder.FormatRetention.EVENTS)
@@ -231,12 +227,6 @@ class BungeeQuickChat(private val plugin: QuickShop) : QuickChat {
         fun appendLegacy(text: String): BungeeComponentBuilder = apply {
             append(fromLegacyText(text), ComponentBuilder.FormatRetention.EVENTS)
         }
-
-        fun event(clickEvent: ClickEvent): BungeeComponentBuilder = apply { builder.event(clickEvent) }
-
-        fun event(hoverEvent: HoverEvent): BungeeComponentBuilder = apply { builder.event(hoverEvent) }
-
-        fun reset(): BungeeComponentBuilder = apply { builder.reset() }
 
         fun create(): Array<BaseComponent> = builder.create()
 
@@ -269,9 +259,6 @@ class BungeeQuickChat(private val plugin: QuickShop) : QuickChat {
             }
             return builder
         }
-
-        private fun append(text: String, retention: ComponentBuilder.FormatRetention): ComponentBuilder =
-            append(TextComponent(text), retention)
 
         private fun append(components: Array<BaseComponent>, retention: ComponentBuilder.FormatRetention): ComponentBuilder {
             for (component in components) append(component, retention)

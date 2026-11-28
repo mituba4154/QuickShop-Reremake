@@ -19,8 +19,6 @@
 
 package org.maxgamer.quickshop.util
 
-import java.util.Objects
-
 /**
  * Simple Timer for QuickShop to calc time passed (timestamp based)
  *
@@ -28,11 +26,6 @@ import java.util.Objects
  */
 class Timer {
     private var startTime: Long = 0
-
-    /** 一時停止時点までの経過時間 */
-    private var pausedTime: Long = 0
-
-    private var isPaused = false
 
     /**
      * Create a empty timer, use setTimer to start
@@ -63,7 +56,7 @@ class Timer {
      * Return how long time running when timer set. THIS NOT WILL DESTORY AND STOP THE TIMER
      */
     val passedTime: Long
-        get() = if (isPaused) pausedTime else System.currentTimeMillis() - startTime
+        get() = System.currentTimeMillis() - startTime
 
     /**
      * Return how long time running when timer set and destory the timer.
@@ -77,45 +70,17 @@ class Timer {
     }
 
     /**
-     * Return how long time running after a specified time. THIS NOT WILL DESTORY AND STOP THE TIMER
-     *
-     * @param atTime The specified time
-     * @return time
-     */
-    fun getPassedTimeOffsetFrom(atTime: Long): Long = (atTime - startTime) + pausedTime
-
-    /**
      * Start the timer. Time Unit: ms
      */
     fun start() {
         startTime = System.currentTimeMillis()
-        isPaused = false
-    }
-
-    /**
-     * Pause the timer. Time Unit: ms
-     */
-    fun pause() {
-        pausedTime = passedTime
-        isPaused = true
-    }
-
-    /**
-     * Resume the timer. Time Unit: ms
-     */
-    fun resume() {
-        if (isPaused) {
-            startTime = System.currentTimeMillis() - pausedTime
-            pausedTime = 0
-            isPaused = false
-        }
     }
 
     // 経過時間は等価性に含めない（Lombok 版と同じ）
     override fun equals(other: Any?): Boolean =
-        this === other || (other is Timer && startTime == other.startTime && isPaused == other.isPaused)
+        this === other || (other is Timer && startTime == other.startTime)
 
-    override fun hashCode(): Int = Objects.hash(startTime, isPaused)
+    override fun hashCode(): Int = startTime.hashCode()
 
-    override fun toString(): String = "Timer(startTime=$startTime, passedTime=$passedTime, isPaused=$isPaused)"
+    override fun toString(): String = "Timer(startTime=$startTime, passedTime=$passedTime)"
 }

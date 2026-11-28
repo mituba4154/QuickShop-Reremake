@@ -21,12 +21,10 @@ package org.maxgamer.quickshop.util
 
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
-import com.google.common.collect.EvictingQueue
 import de.themoep.minedown.MineDown
 import de.themoep.minedown.MineDownParser
 import net.md_5.bungee.api.chat.BaseComponent
 import net.md_5.bungee.api.chat.TranslatableComponent
-import net.md_5.bungee.chat.ComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.DyeColor
 import org.bukkit.Location
@@ -63,10 +61,7 @@ import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
 import java.io.File
-import java.io.FileInputStream
 import java.io.IOException
-import java.io.InputStream
-import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -74,7 +69,6 @@ import java.nio.file.StandardOpenOption
 import java.sql.SQLException
 import java.text.DecimalFormat
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.AbstractMap.SimpleEntry
@@ -83,11 +77,8 @@ import java.util.EnumSet
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.logging.Level
 import java.util.regex.Pattern
-import kotlin.concurrent.read
-import kotlin.concurrent.write
 import kotlin.math.atan
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -99,9 +90,6 @@ object Util {
     private val SHOPABLES: EnumSet<Material> = EnumSet.noneOf(Material::class.java)
     private val VERTICAL_FACING: List<BlockFace> = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
 
-    @Suppress("UnstableApiUsage")
-    private val DEBUG_LOGS: EvictingQueue<String> = EvictingQueue.create(500)
-    private val LOCK = ReentrantReadWriteLock()
     private val MINEDOWN: ThreadLocal<MineDown> = ThreadLocal.withInitial { MineDown("") }
     private val regexPatternCache: Cache<String, Pattern> = CacheBuilder.newBuilder().expireAfterAccess(5, TimeUnit.MINUTES).build()
 
@@ -361,9 +349,6 @@ object Util {
         }
     }
 
-    @JvmStatic
-    fun getDebugLogs(): List<String> = LOCK.read { ArrayList(DEBUG_LOGS) }
-
     /**
      * Print debug log when plugin running on dev mode.
      *
@@ -375,21 +360,11 @@ object Util {
             return
         }
         if (!isDevMode()) {
-            LOCK.write {
-                for (log in logs) {
-                    DEBUG_LOGS.add("[DEBUG] $log")
-                }
-            }
             return
         }
         // [0]=getStackTrace, [1]=debugLog, [2]=呼び出し元
         val caller = Thread.currentThread().stackTrace[2]
         val prefix = "[DEBUG] [" + caller.className + "] [" + caller.methodName + "] (" + caller.lineNumber + ") "
-        LOCK.write {
-            for (log in logs) {
-                DEBUG_LOGS.add(prefix + log)
-            }
-        }
         val logger = QuickShop.getInstance().logger
         for (log in logs) {
             logger.info(prefix + log)
@@ -429,18 +404,6 @@ object Util {
     fun getAttached(b: Block): Block? {
         val blockData = b.blockData as? Directional ?: return null
         return b.getRelative(blockData.facing.oppositeFace)
-    }
-
-    /**
-     * Return the Class name.
-     *
-     * @param c The class to get name
-     * @return The class prefix
-     */
-    @JvmStatic
-    fun getClassPrefix(c: Class<*>): String {
-        val callClassName = Thread.currentThread().stackTrace[2].className
-        return "[" + callClassName + "-" + c.simpleName + "] "
     }
 
     @JvmStatic
@@ -537,19 +500,6 @@ object Util {
         val (enchantment, level) = meta.storedEnchants.entries.first()
         val name = MsgUtil.getEnchi18n(enchantment)
         return if (level == 1 && enchantment.maxLevel == 1) name else name + " " + RomanNumber.toRoman(level)
-    }
-
-    /**
-     * Get ItemStack's local name, return null if failed to get.
-     *
-     * @param itemStack Target ItemStack
-     * @return LocalName or NULL
-     */
-    @Suppress("DEPRECATION")
-    @JvmStatic
-    fun getLocalizedName(itemStack: ItemStack): String? {
-        val itemMeta = itemStack.itemMeta ?: return null
-        return if (itemMeta.hasLocalizedName()) itemMeta.localizedName else null
     }
 
     /**
@@ -683,33 +633,6 @@ object Util {
             DyeColor.entries.firstOrNull { it.name == name }
         }
         InteractUtil.init(config.getConfigurationSection("shop.interact"))
-    }
-
-    /**
-     * Read the InputStream to the byte array.
-     *
-     * @param filePath Target file
-     * @return Byte array
-     */
-    @JvmStatic
-    fun inputStream2ByteArray(filePath: String): ByteArray? = try {
-        FileInputStream(filePath).use { it.readBytes() }
-    } catch (_: IOException) {
-        null
-    }
-
-    /**
-     * Read the InputStream to the byte array.
-     *
-     * @param inputStream Target stream
-     * @return Byte array
-     */
-    @JvmStatic
-    fun inputStream2ByteArray(inputStream: InputStream): ByteArray? = try {
-        // 例外時もストリームを閉じる
-        inputStream.use { it.readBytes() }
-    } catch (_: IOException) {
-        null
     }
 
     /**
@@ -1067,15 +990,6 @@ object Util {
     /**
      * Read the file to the String
      *
-     * @param fileName Target file.
-     * @return Target file's content.
-     */
-    @JvmStatic
-    fun readToString(fileName: String): String = readToString(File(fileName))
-
-    /**
-     * Read the file to the String
-     *
      * @param file Target file.
      * @return Target file's content, or an empty string when it could not be read.
      */
@@ -1104,22 +1018,6 @@ object Util {
     }
 
     /**
-     * Return the Class name.
-     *
-     * @return The class prefix
-     */
-    @JvmStatic
-    fun getClassPrefix(): String {
-        val caller = Thread.currentThread().stackTrace[2]
-        val className = try {
-            Class.forName(caller.className).simpleName
-        } catch (_: ClassNotFoundException) {
-            caller.className
-        }
-        return "[" + className + "-" + caller.methodName + "] "
-    }
-
-    /**
      * Get the sign material using by plugin. With compatibly process.
      *
      * @return The material now using.
@@ -1128,15 +1026,6 @@ object Util {
     fun getSignMaterial(): Material =
         Material.matchMaterial(quickShop.config.getString("shop.sign-material", "OAK_WALL_SIGN") ?: "OAK_WALL_SIGN")
             ?: Material.OAK_WALL_SIGN
-
-    /**
-     * Convert component to json
-     *
-     * @param components Chat Component
-     * @return Json
-     */
-    @JvmStatic
-    fun componentsToJson(components: Array<BaseComponent>): String = ComponentSerializer.toString(*components)
 
     @JvmStatic
     fun makeExportBackup(backupName: String?) {
@@ -1187,14 +1076,6 @@ object Util {
      */
     @JvmStatic
     fun isDevEdition(): Boolean = !"release".equals(QuickShop.getInstance().buildInfo.gitBranch, ignoreCase = true)
-
-    /**
-     * Getting startup flags
-     *
-     * @return Java startup flags without some JVM args
-     */
-    @JvmStatic
-    fun getStartupFlags(): List<String> = ManagementFactory.getRuntimeMXBean().inputArguments
 
     /**
      * Get the plugin is under dev-mode(debug mode)
@@ -1350,9 +1231,6 @@ object Util {
     @JvmStatic
     fun getDateTimeFromTimestamp(timestamp: Long): LocalDateTime? =
         if (timestamp == 0L) null else LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
-
-    @JvmStatic
-    fun getDateFromTimestamp(timestamp: Long): LocalDate? = getDateTimeFromTimestamp(timestamp)?.toLocalDate()
 
     @JvmStatic
     fun getNilUniqueId(): UUID = UUID(0, 0)

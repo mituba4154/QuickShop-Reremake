@@ -77,10 +77,6 @@ class Cache(private val plugin: QuickShop) {
         accessCaching.put(location, BoxedShop(shop))
     }
 
-    fun invalidate(location: Location) {
-        accessCaching.invalidate(location)
-    }
-
     /** ショップを弱参照で保持し、削除・アンロード済みなら無効とみなす */
     private class BoxedShop(shop: Shop?) {
         private val shopWeakRef: WeakReference<Shop>? = shop?.let { WeakReference(it) }

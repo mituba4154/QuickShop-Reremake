@@ -20,7 +20,6 @@
 package org.maxgamer.quickshop.util
 
 import org.bukkit.Bukkit
-import org.bukkit.ChatColor
 import org.bukkit.Material
 import org.bukkit.OfflinePlayer
 import org.bukkit.command.CommandSender
@@ -28,9 +27,7 @@ import org.bukkit.configuration.InvalidConfigurationException
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
-import org.bukkit.inventory.ItemFlag
 import org.bukkit.inventory.ItemStack
-import org.bukkit.inventory.meta.EnchantmentStorageMeta
 import org.bukkit.potion.PotionEffectType
 import org.jetbrains.annotations.ApiStatus
 import org.maxgamer.quickshop.QuickShop
@@ -645,32 +642,6 @@ object MsgUtil {
         return if (!enchI18n.isNullOrEmpty()) enchI18n else Util.prettifyText(enchString)
     }
 
-    @JvmStatic
-    fun printEnchantment(p: Player, shop: Shop, chatSheetPrinter: ChatSheetPrinter) {
-        val item = shop.item
-        val meta = if (item.hasItemMeta()) item.itemMeta else null
-        if (meta != null && meta.hasItemFlag(ItemFlag.HIDE_ENCHANTS) && plugin.config.getBoolean("respect-item-flag")) {
-            return
-        }
-        val enchantments = if (meta != null && meta.hasEnchants()) meta.enchants else emptyMap()
-        if (enchantments.isNotEmpty()) {
-            chatSheetPrinter.printCenterLine(plugin.text().of(p, "menu.enchants").forLocale())
-            printEnchantment(chatSheetPrinter, enchantments)
-        }
-        val storage = item.itemMeta as? EnchantmentStorageMeta ?: return
-        val stored = storage.storedEnchants
-        if (stored.isNotEmpty()) {
-            chatSheetPrinter.printCenterLine(plugin.text().of(p, "menu.stored-enchants").forLocale())
-            printEnchantment(chatSheetPrinter, stored)
-        }
-    }
-
-    private fun printEnchantment(chatSheetPrinter: ChatSheetPrinter, enchantments: Map<Enchantment, Int?>) {
-        for ((enchantment, level) in enchantments) {
-            chatSheetPrinter.printLine(ChatColor.YELLOW.toString() + getEnchi18n(enchantment) + " " + RomanNumber.toRoman(level ?: 1))
-        }
-    }
-
     /**
      * Get potion effect's i18n name.
      *
@@ -698,11 +669,6 @@ object MsgUtil {
         for (element in traces) {
             Util.debugLog("[TRACE]  [" + element.className + "] [" + element.methodName + "] (" + element.fileName + ":" + element.lineNumber + ") ")
         }
-    }
-
-    @JvmStatic
-    fun sendDirectMessage(sender: UUID, vararg messages: String?) {
-        sendDirectMessage(Bukkit.getPlayer(sender), *messages)
     }
 
     @JvmStatic

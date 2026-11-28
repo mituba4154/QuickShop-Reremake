@@ -29,8 +29,6 @@ class MojangAPI(private val mirror: MojangApiMirror) {
 
     fun getAssetsAPI(serverVersion: String): AssetsAPI = AssetsAPI(mirror, serverVersion)
 
-    fun getGameInfoAPI(gameVersionJson: String): GameInfoAPI = GameInfoAPI(gameVersionJson)
-
     fun getMetaAPI(serverVersion: String): MetaAPI = MetaAPI(mirror, serverVersion)
 
     val resourcesAPI: ResourcesAPI

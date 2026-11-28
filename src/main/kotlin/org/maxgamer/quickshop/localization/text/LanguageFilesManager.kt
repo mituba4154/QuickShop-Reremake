@@ -63,35 +63,6 @@ class LanguageFilesManager {
     }
 
     /**
-     * Remove all locales data under specific distribution path
-     *
-     * @param distributionPath The distribution path
-     */
-    fun remove(distributionPath: String) {
-        bundledFile2ContentMapping.remove(distributionPath)
-        locale2ContentMapping.remove(distributionPath)
-    }
-
-    /**
-     * Remove specific locales data under specific distribution path
-     *
-     * @param distributionPath The distribution path
-     * @param locale           The locale
-     */
-    fun remove(distributionPath: String, locale: String) {
-        locale2ContentMapping[distributionPath]?.remove(locale)
-    }
-
-    /**
-     * Remove specific bundled data
-     *
-     * @param distributionPath The distribution path
-     */
-    fun removeBundled(distributionPath: String) {
-        bundledFile2ContentMapping.remove(distributionPath)
-    }
-
-    /**
      * Getting specific bundled data
      *
      * @param distributionPath The distribution path
@@ -107,13 +78,4 @@ class LanguageFilesManager {
      */
     fun getDistribution(distributionPath: String): Map<String, JsonConfiguration> =
         locale2ContentMapping[distributionPath] ?: emptyMap()
-
-    /**
-     * Getting specific locale data under specific distribution data
-     *
-     * @param distributionPath The distribution path
-     * @param locale           The specific locale
-     * @return The locale data, null if never deployed
-     */
-    fun getDistribution(distributionPath: String, locale: String): JsonConfiguration? = getDistribution(distributionPath)[locale]
 }

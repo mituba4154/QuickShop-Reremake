@@ -280,14 +280,6 @@ class ShopLoader(private val plugin: QuickShop) {
         }
     }
 
-    val originShopsInDatabase: List<ShopRawDatabaseInfo>
-        get() = try {
-            readOriginShopsInDatabase()
-        } catch (exception: SQLException) {
-            exceptionHandler(exception, null)
-            emptyList()
-        }
-
     @Throws(SQLException::class)
     fun readOriginShopsInDatabase(): List<ShopRawDatabaseInfo> {
         val shops = mutableListOf<ShopRawDatabaseInfo>()

@@ -25,7 +25,4 @@ import java.lang.reflect.Method
 data class ReloadableContainer(
     val reloadable: WeakReference<Reloadable>?,
     val reloadableMethod: Method?
-) {
-    val isObject: Boolean
-        get() = reloadable != null
-}
+)

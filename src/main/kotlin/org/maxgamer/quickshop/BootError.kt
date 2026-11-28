@@ -35,10 +35,6 @@ class BootError(logger: Logger, vararg errors: String) {
         errors.forEach(logger::severe)
     }
 
-    /** エラー一覧の複製 */
-    val errors: Array<String>
-        get() = arrayOf(*errorLines)
-
     /**
      * Print the errors.
      *

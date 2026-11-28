@@ -1119,15 +1119,6 @@ open class ContainerShop : Shop {
         get() = leftShop
 
     /**
-     * Different with isDoubleShop, this method only check the shop is created on the double chest.
-     */
-    val isDoubleChestShop: Boolean
-        get() {
-            Util.ensureThread(false)
-            return Util.isDoubleChest(location.block.blockData)
-        }
-
-    /**
      * Check the container still there and we can keep use it.
      */
     fun checkContainer() {

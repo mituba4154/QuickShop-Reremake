@@ -42,9 +42,6 @@ object JsonUtil {
     private val STANDARD_GSON: Gson = baseBuilder().create()
     private val PRETTY_PRINT_GSON: Gson = baseBuilder().setPrettyPrinting().create()
 
-    @Suppress("DEPRECATION")
-    private val PARSER = JsonParser()
-
     private fun baseBuilder(): GsonBuilder = GsonComponentSerializer.gson().populator().apply(GsonBuilder())
         .enableComplexMapKeySerialization()
         .setExclusionStrategies(HiddenAnnotationExclusionStrategy())
@@ -64,9 +61,6 @@ object JsonUtil {
     fun prettyPrinting(): Gson = PRETTY_PRINT_GSON
 
     @JvmStatic
-    fun parser(): JsonParser = PARSER
-
-    @JvmStatic
     fun readObject(reader: Reader): JsonObject = JsonParser.parseReader(reader).asJsonObject
 
     @JvmStatic
@@ -79,32 +73,6 @@ object JsonUtil {
 
     @JvmStatic
     fun readObject(s: String): JsonObject = readElement(s).asJsonObject
-
-    @JvmStatic
-    fun writeObject(writer: Appendable, `object`: JsonObject) {
-        standard().toJson(`object`, writer)
-    }
-
-    @JvmStatic
-    fun writeObjectPretty(writer: Appendable, `object`: JsonObject) {
-        prettyPrinting().toJson(`object`, writer)
-    }
-
-    @JvmStatic
-    fun writeElement(writer: Appendable, element: JsonElement) {
-        standard().toJson(element, writer)
-    }
-
-    @JvmStatic
-    fun writeElementPretty(writer: Appendable, element: JsonElement) {
-        prettyPrinting().toJson(element, writer)
-    }
-
-    @JvmStatic
-    fun toString(element: JsonElement): String = standard().toJson(element)
-
-    @JvmStatic
-    fun toStringPretty(element: JsonElement): String = prettyPrinting().toJson(element)
 
     @Deprecated("Use standard()", ReplaceWith("standard()"))
     @JvmStatic

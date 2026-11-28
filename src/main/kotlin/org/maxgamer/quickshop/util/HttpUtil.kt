@@ -25,8 +25,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.Response
 import okhttp3.ResponseBody
 import org.maxgamer.quickshop.QuickShop
 import java.io.File
@@ -124,11 +122,6 @@ class HttpUtil {
         fun create(): HttpUtil = HttpUtil()
 
         @JvmStatic
-        @Throws(IOException::class)
-        fun makeGet(url: String): Response =
-            getClientInstance().newCall(Request.Builder().get().url(url).build()).execute()
-
-        @JvmStatic
         fun createGet(url: String, def: String, caching: Boolean): String {
             val result = createGet(url, false) ?: def
             if (caching) {
@@ -178,11 +171,6 @@ class HttpUtil {
             val charset = body.contentType()?.charset(StandardCharsets.UTF_8) ?: StandardCharsets.UTF_8
             return source.buffer.readString(charset)
         }
-
-        @JvmStatic
-        @Throws(IOException::class)
-        fun makePost(url: String, body: RequestBody): Response =
-            getClientInstance().newCall(Request.Builder().post(body).url(url).build()).execute()
 
         @JvmStatic
         @Synchronized
