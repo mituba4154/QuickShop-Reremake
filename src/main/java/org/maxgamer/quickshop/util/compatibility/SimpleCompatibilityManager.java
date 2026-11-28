@@ -35,6 +35,7 @@ import org.maxgamer.quickshop.util.holder.QuickShopInstanceHolder;
 import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.logging.Level;
 
 public class SimpleCompatibilityManager extends QuickShopInstanceHolder implements CompatibilityManager, Listener {
     private static final Map<String, Class<? extends CompatibilityModule>> MODULE_MAP = new HashMap<>(2);
@@ -64,7 +65,11 @@ public class SimpleCompatibilityManager extends QuickShopInstanceHolder implemen
         for (Map.Entry<String, Class<? extends CompatibilityModule>> entry : MODULE_MAP.entrySet()) {
             String pluginName = entry.getKey();
             if (pluginManager.isPluginEnabled(pluginName) && !isRegistered(pluginName)) {
-                register(entry.getValue());
+                try {
+                    register(entry.getValue());
+                } catch (RuntimeException | LinkageError exception) {
+                    plugin.getLogger().log(Level.WARNING, "Could not enable compatibility with " + pluginName, exception);
+                }
             }
         }
     }

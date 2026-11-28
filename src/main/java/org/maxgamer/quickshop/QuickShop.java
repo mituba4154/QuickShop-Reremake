@@ -26,7 +26,6 @@ import de.leonhard.storage.internal.settings.ConfigSettings;
 import de.leonhard.storage.internal.settings.ReloadSettings;
 import lombok.Getter;
 import lombok.Setter;
-import me.minebuilders.clearlag.listeners.ItemMergeListener;
 import org.apache.commons.lang3.StringUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -451,7 +450,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
                             if (!clearLagListener.getPlugin().equals(clearLagPlugin)) {
                                 continue;
                             }
-                            if (clearLagListener.getListener().getClass().equals(ItemMergeListener.class)) {
+                            if (clearLagListener.getListener().getClass().getName().equals("me.minebuilders.clearlag.listeners.ItemMergeListener")) {
                                 ItemSpawnEvent.getHandlerList().unregister(clearLagListener.getListener());
                                 getLogger().warning("+++++++++++++++++++++++++++++++++++++++++++");
                                 getLogger().severe("Detected incompatible module of ClearLag-ItemMerge module, it will broken the QuickShop display, we already unregister this module listener!");

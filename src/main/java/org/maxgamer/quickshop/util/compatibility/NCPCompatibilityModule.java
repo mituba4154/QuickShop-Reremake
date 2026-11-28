@@ -19,15 +19,19 @@
 
 package org.maxgamer.quickshop.util.compatibility;
 
-import fr.neatmonster.nocheatplus.hooks.NCPExemptionManager;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.compatibility.AbstractQSCompatibilityModule;
-import org.maxgamer.quickshop.util.Util;
+import java.lang.reflect.Method;
+import java.util.Objects;
 
 
 public class NCPCompatibilityModule extends AbstractQSCompatibilityModule {
+
+    private Method exempt;
+    private Method unexempt;
 
     public NCPCompatibilityModule(QuickShop plugin) {
         super(plugin);
@@ -44,6 +48,19 @@ public class NCPCompatibilityModule extends AbstractQSCompatibilityModule {
     }
 
 
+    @Override
+    public void register() {
+        Plugin provider = Objects.requireNonNull(plugin.getServer().getPluginManager().getPlugin(getName()));
+        try {
+            Class<?> api = Class.forName("fr.neatmonster.nocheatplus.hooks.NCPExemptionManager", false,
+                    provider.getClass().getClassLoader());
+            exempt = api.getMethod("exemptPermanently", Player.class);
+            unexempt = api.getMethod("unexempt", Player.class);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("NoCheatPlus exemption API is unavailable", exception);
+        }
+    }
+
     /**
      * Calls CompatibilityModule to toggle the detection status for playerb between on and off
      *
@@ -52,17 +69,10 @@ public class NCPCompatibilityModule extends AbstractQSCompatibilityModule {
      */
     @Override
     public void toggle(@NotNull Player player, boolean status) {
-        if (status) {
-            Util.debugLog(
-                    "Calling NoCheatPlus continue follow " + player.getName() + " cheats detection.");
-            NCPExemptionManager.unexempt(player);
-        } else {
-            Util.debugLog(
-                    "Calling NoCheatPlus ignore "
-                            + player.getName()
-                            + " cheats detection until we finished permission checks.");
-
-            NCPExemptionManager.exemptPermanently(player);
+        try {
+            (status ? unexempt : exempt).invoke(null, player);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("NoCheatPlus exemption API failed", exception);
         }
     }
 }

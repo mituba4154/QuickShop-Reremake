@@ -21,15 +21,18 @@ package org.maxgamer.quickshop.listener;
 
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
-import org.bukkit.event.EventHandler;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
+import org.bukkit.plugin.Plugin;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.AbstractDisplayItem;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.logging.Level;
 import java.util.List;
 
 public class ClearLaggListener extends AbstractQSListener {
@@ -38,24 +41,41 @@ public class ClearLaggListener extends AbstractQSListener {
         super(plugin);
     }
 
-    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
-    public void plugin(me.minebuilders.clearlag.events.EntityRemoveEvent clearlaggEvent) {
-        final List<Entity> entities = clearlaggEvent.getEntityList();
-        final List<Entity> pendingExclude = new ArrayList<>();
+    @Override
+    public void register() {
+        Plugin clearLag = plugin.getServer().getPluginManager().getPlugin("ClearLag");
+        if (clearLag == null || !clearLag.isEnabled()) {
+            return;
+        }
+        try {
+            Class<? extends Event> eventType = Class.forName("me.minebuilders.clearlag.events.EntityRemoveEvent",
+                    false, clearLag.getClass().getClassLoader()).asSubclass(Event.class);
+            Method getEntities = eventType.getMethod("getEntityList");
+            Method removeEntity = eventType.getMethod("removeEntity", Entity.class);
+            plugin.getServer().getPluginManager().registerEvent(eventType, this, EventPriority.HIGH,
+                    (listener, event) -> excludeDisplays(event, getEntities, removeEntity), plugin, true);
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            plugin.getLogger().log(Level.WARNING, "Could not enable ClearLag display protection", exception);
+        }
+    }
 
-        for (final Entity entity : entities) {
-            if (!(entity instanceof Item)
-                    || !AbstractDisplayItem.checkIsGuardItemStack(((Item) entity).getItemStack())) {
-                continue;
+    private void excludeDisplays(Event event, Method getEntities, Method removeEntity)
+            throws org.bukkit.event.EventException {
+        try {
+            List<?> entities = (List<?>) getEntities.invoke(event);
+            List<Entity> protectedDisplays = new ArrayList<>();
+            for (Object entity : entities) {
+                if (entity instanceof Item item && AbstractDisplayItem.checkIsGuardItemStack(item.getItemStack())) {
+                    protectedDisplays.add(item);
+                }
             }
-
-            pendingExclude.add(entity);
+            for (Entity entity : protectedDisplays) {
+                removeEntity.invoke(event, entity);
+            }
+            Util.debugLog("Prevented removal of " + protectedDisplays.size() + " QuickShop displays by ClearLag.");
+        } catch (ReflectiveOperationException exception) {
+            throw new org.bukkit.event.EventException(exception);
         }
-
-        for (final Entity entity : pendingExclude) {
-            clearlaggEvent.removeEntity(entity);
-        }
-        Util.debugLog("Prevent " + pendingExclude.size() + " displays removal by ClearLagg.");
     }
 
     /**
