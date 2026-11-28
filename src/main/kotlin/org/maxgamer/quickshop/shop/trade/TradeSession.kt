@@ -49,6 +49,9 @@ enum class TradeStage {
     /** ショップ段: 存在・スナップショット一致・在庫/空きの確認、ShopPurchaseEvent と金額確定（買う場合は預かりの取り出しまで） */
     SHOP_CHECK,
 
+    /** 取り出し予定の品物を永続化し、所有スレッドで在庫を再確認する。 */
+    RESERVING,
+
     /** 経済段: 経済キューで決済中 */
     SETTLING,
 
@@ -231,12 +234,14 @@ class TradeSession(
     @Volatile
     var legacyTransfer = false
 
-    fun holdEscrow(origin: EscrowOrigin, items: List<ItemStack>) {
+    fun planEscrow(origin: EscrowOrigin, items: List<ItemStack>) {
+        val stacks = items.map { it.clone() }
+        val serialized = stacks.map { Util.serialize(it) }
         synchronized(lock) {
-            escrow = items.map { it.clone() }
-            escrowYaml = escrow.map { Util.serialize(it) }
+            stage = TradeStage.RESERVING
+            escrow = stacks
+            escrowYaml = serialized
             escrowOrigin = origin
-            escrowHeld = true
         }
     }
 
@@ -274,6 +279,7 @@ class TradeSession(
             addProperty("currency", snapshot.currency)
             addProperty("escrowOrigin", escrowOrigin.name)
             addProperty("escrowHeld", escrowHeld)
+            addProperty("itemsDelivered", itemsDelivered)
             add("escrow", JsonArray().apply { escrowYaml.forEach { add(it) } })
             transaction?.let { transaction ->
                 addProperty("economyStep", transaction.steps.name)

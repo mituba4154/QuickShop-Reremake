@@ -18,6 +18,7 @@
  */
 
 package org.maxgamer.quickshop.shop
+import com.google.gson.JsonObject
 
 import com.lishid.openinv.IOpenInv
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
@@ -427,16 +428,49 @@ open class ContainerShop : Shop {
         val owner = this.owner
         // イベントを発火するので、ショップのスレッドで先に解決しておく
         val fundingAccount = if (plugin.config.getBoolean("shop.refund-from-tax-account-as-much-as-possible")) taxAccount else null
-        val position = location.toString()
-        // 返金は経済キューで行い、ショップのスレッドを待たせない。結果はショップに反映するものがないのでログだけ残す
-        plugin.economyDispatcher.submit("deletion refund for shop at $position") {
-            refundOnEconomyQueue(economy, fundingAccount, owner, cost, world, currency, position)
-        }.whenComplete { paid, failure ->
-            if (failure != null) {
-                plugin.logger.log(Level.SEVERE, "The deletion refund for shop at $position was not paid (cost=$cost, owner=$owner).", failure)
-            } else if (paid != true) {
-                // 経済プラグインが入金を拒否した場合も、照合できるよう金額と所有者を残す
-                plugin.logger.severe("The deletion refund for shop at $position was not paid (cost=$cost, owner=$owner).")
+        val deletionLocation = location.clone()
+        val position = deletionLocation.toString()
+        val worldName = world.name
+        val id = UUID.randomUUID()
+        val journal = (plugin.shopManager as SimpleShopManager).tradeCoordinator.journal
+        fun refundRecord(state: String, closed: Boolean = false, resolved: Boolean = false) = JsonObject().apply {
+            addProperty("id", id.toString())
+            addProperty("time", System.currentTimeMillis())
+            addProperty("kind", "SHOP_DELETION_REFUND")
+            addProperty("settlement", state)
+            addProperty("shopOwner", owner.toString())
+            addProperty("world", worldName)
+            addProperty("x", deletionLocation.blockX)
+            addProperty("y", deletionLocation.blockY)
+            addProperty("z", deletionLocation.blockZ)
+            addProperty("currency", currency)
+            addProperty("total", cost)
+            addProperty("fundingAccount", fundingAccount?.toString())
+            addProperty("closed", closed)
+            addProperty("resolved", resolved)
+        }
+        // キューの実行権を得る前に返金額を保存する。無効化や障害で未実行になった返金も照合できる。
+        journal.recordDurably(refundRecord("PAYMENT_PENDING")).whenComplete { _, journalFailure ->
+            if (journalFailure != null) {
+                plugin.logger.log(Level.SEVERE, "Could not journal deletion refund $id at $position (cost=$cost, owner=$owner).", journalFailure)
+                return@whenComplete
+            }
+            val started = AtomicBoolean()
+            plugin.economyDispatcher.submit("deletion refund $id") {
+                check(plugin.economy === economy) { "Economy changed before refund $id" }
+                started.set(true)
+                refundOnEconomyQueue(economy, fundingAccount, owner, cost, world, currency, position)
+            }.whenComplete { paid, failure ->
+                val state = when {
+                    paid == true -> "SUCCEEDED"
+                    !started.get() -> "NOT_EXECUTED"
+                    failure != null -> "UNKNOWN"
+                    else -> "RECOVERY_REQUIRED"
+                }
+                journal.recordDurably(refundRecord(state, closed = true, resolved = paid == true))
+                if (paid != true) {
+                    plugin.logger.log(Level.SEVERE, "Deletion refund $id at $position requires review: $state (cost=$cost, owner=$owner).", failure)
+                }
             }
         }
     }
@@ -446,31 +480,20 @@ open class ContainerShop : Shop {
         economy: AbstractEconomy, fundingAccount: UUID?, owner: UUID, cost: Double, world: World, currency: String?, position: String
     ): Boolean {
         var fundingDebited = 0.0
-        try {
-            if (fundingAccount != null) {
-                val balance = economy.getBalance(fundingAccount, world, currency)
-                if (balance.isFinite() && balance > 0) {
-                    val funding = minOf(cost, balance)
-                    if (economy.withdraw(fundingAccount, funding, world, currency)) {
-                        fundingDebited = funding
-                    } else {
-                        plugin.logger.warning("Could not debit the refund funding account for shop at $position. The server will fund the refund.")
-                    }
+        if (fundingAccount != null) {
+            val balance = economy.getBalance(fundingAccount, world, currency)
+            if (balance.isFinite() && balance > 0) {
+                val funding = minOf(cost, balance)
+                if (economy.withdraw(fundingAccount, funding, world, currency)) {
+                    fundingDebited = funding
+                } else {
+                    plugin.logger.warning("Could not debit the refund funding account for shop at $position. The server will fund the refund.")
                 }
             }
-            if (economy.deposit(owner, cost, world, currency)) return true
-            plugin.logger.warning("The economy rejected the deletion refund for shop at $position")
-        } catch (failure: RuntimeException) {
-            plugin.logger.log(Level.WARNING, "Deletion refund failed for shop at $position", failure)
         }
-        if (fundingDebited > 0) {
-            try {
-                if (!economy.deposit(fundingAccount!!, fundingDebited, world, currency)) {
-                    plugin.logger.severe("Could not restore refund funding for shop at $position")
-                }
-            } catch (failure: RuntimeException) {
-                plugin.logger.log(Level.SEVERE, "Could not restore refund funding for shop at $position", failure)
-            }
+        if (economy.deposit(owner, cost, world, currency)) return true
+        if (fundingDebited > 0 && !economy.deposit(requireNotNull(fundingAccount), fundingDebited, world, currency)) {
+            plugin.logger.severe("Could not restore refund funding for shop at $position")
         }
         return false
     }

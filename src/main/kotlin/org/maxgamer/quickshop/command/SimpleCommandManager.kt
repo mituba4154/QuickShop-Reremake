@@ -92,6 +92,7 @@ class SimpleCommandManager(val plugin: QuickShop) : CommandManager, TabCompleter
         register("reset", SubCommand_Reset(plugin), "quickshop.reset", hidden = true)
         register("convertlog", SubCommand_LogConvert(plugin), "quickshop.convertlog", hidden = true)
         register("recovery", SubCommand_Recovery(plugin), "quickshop.recovery", hidden = true)
+        register("tradestatus", SubCommand_TradeStatus(plugin), "quickshop.recovery", hidden = true)
         register("export", SubCommand_Export(), "quickshop.export", hidden = true)
         register("convert", SubCommand_Convert(plugin), "quickshop.convert", hidden = true)
         registerCmd(

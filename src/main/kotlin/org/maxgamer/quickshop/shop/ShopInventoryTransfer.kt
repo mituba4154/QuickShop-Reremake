@@ -86,10 +86,10 @@ internal object ShopInventoryTransfer {
      * 段階的な取引の預かり（escrow）用。[inventory] から [shop] の商品を [units] 個取り出して返す。
      * 足りなければ何も変えずに null を返す。インベントリを所有するスレッドで呼ぶこと。
      */
-    @JvmStatic
-    fun take(shop: Shop, inventory: Inventory, units: Int): List<ItemStack>? {
+    fun planTake(shop: Shop, inventory: Inventory, units: Int): Reservation? {
         if (units <= 0) return null
-        val after = snapshot(inventory)
+        val before = snapshot(inventory)
+        val after = before.map { it?.clone() }.toTypedArray()
         val taken = mutableListOf<ItemStack>()
         var remaining = units
         for (slot in after.indices) {
@@ -103,8 +103,19 @@ internal object ShopInventoryTransfer {
             if (remaining == 0) break
         }
         if (remaining != 0) return null
-        inventory.storageContents = after
-        return taken
+        return Reservation(before, after, taken)
+    }
+
+    class Reservation(
+        private val before: Array<ItemStack?>,
+        private val after: Array<ItemStack?>,
+        val items: List<ItemStack>
+    ) {
+        fun apply(inventory: Inventory): Boolean {
+            if (!snapshot(inventory).contentEquals(before)) return false
+            inventory.storageContents = after
+            return true
+        }
     }
 
     /**

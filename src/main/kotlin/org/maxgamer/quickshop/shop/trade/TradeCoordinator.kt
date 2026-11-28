@@ -23,6 +23,7 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.economy.AbstractEconomy
 import org.maxgamer.quickshop.api.economy.EconomyTransaction
@@ -81,20 +82,26 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
      * アドオンが渡した独自のインベントリならショップのスレッドで扱う。
      */
     fun start(kind: TradeKind, trader: UUID, inventory: Inventory, economy: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
-        if (stopping) return
-        if (!isValidTradeAmount(amount, shop.item.amount)) {
-            plugin.text().of(trader, if (amount < 1) "negative-amount" else "purchase-failed").send()
+        if (stopping || !journal.accepting) {
+            plugin.text().of(trader, "purchase-failed").send()
             return
         }
-        val player = Bukkit.getPlayer(trader)
-        val session = TradeSession(kind, trader, inventory, player != null && player.inventory === inventory, shop, info, economy, amount)
-        session.legacyTransfer = shop !is ContainerShop
-        if (!claim(session)) {
-            plugin.text().of(trader, "trade-in-progress").send()
-            return
-        }
-        record(session)
-        onTraderSide(session, { tradingInventory -> playerCheck(session, tradingInventory) }, { fail(session, "trader went offline") })
+        val usesPlayerInventory = inventory is PlayerInventory && inventory.holder?.uniqueId == trader
+        OwnerThreads.atLocation(plugin, shop.location, {
+            if (!isValidTradeAmount(amount, shop.item.amount)) {
+                plugin.text().of(trader, if (amount < 1) "negative-amount" else "purchase-failed").send()
+                return@atLocation
+            }
+            val session = TradeSession(kind, trader, inventory, usesPlayerInventory, shop, info, economy, amount)
+            session.legacyTransfer = shop !is ContainerShop
+            if (!claim(session)) {
+                plugin.text().of(trader, "trade-in-progress").send()
+                return@atLocation
+            }
+            record(session)
+            onTraderSide(session, { tradingInventory -> playerCheck(session, tradingInventory) },
+                { fail(session, "trader went offline") })
+        }, { plugin.text().of(trader, "chest-was-removed").send() })
     }
 
     // ---------------------------------------------------------------- 段階
@@ -118,17 +125,31 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 return
             }
             if (!session.legacyTransfer) {
-                val items = ShopInventoryTransfer.take(shop, inventory, session.units)
-                if (items == null) {
+                val reservation = ShopInventoryTransfer.planTake(shop, inventory, session.units)
+                if (reservation == null) {
                     plugin.text().of(session.trader, "you-dont-have-that-many-items", count.toString(),
                         MsgUtil.getTranslateText(shop.item)).send()
                     fail(session, "could not take the items from the trader")
                     return
                 }
-                session.holdEscrow(EscrowOrigin.PLAYER, items)
-                record(session)
+                session.planEscrow(EscrowOrigin.PLAYER, reservation.items)
+                checkpoint(session, { returnEscrowAndFail(session, "could not journal the player reservation", "purchase-failed") }) {
+                    onTraderSide(session, { current ->
+                        if (current !== inventory || !reservation.apply(current)) {
+                            returnEscrowAndFail(session, "player inventory changed before reservation", "purchase-failed")
+                        } else {
+                            session.escrowHeld = true
+                            startShopCheck(session)
+                        }
+                    }, { fail(session, "trader went offline before reservation") })
+                }
+                return
             }
         }
+        startShopCheck(session)
+    }
+
+    private fun startShopCheck(session: TradeSession) {
         onShop(session, { shopCheck(session) }, { returnEscrowAndFail(session, "the shop region is unavailable", "chest-was-removed") })
     }
 
@@ -165,14 +186,26 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         session.taxAccount = manager.taxAccountFor(shop)
         if (buys && !session.legacyTransfer && !session.snapshot.virtualStock) {
             val chest = (shop as ContainerShop).inventory
-            val items = chest?.let { ShopInventoryTransfer.take(shop, it, session.units) }
-            if (items == null) {
+            val reservation = chest?.let { ShopInventoryTransfer.planTake(shop, it, session.units) }
+            if (reservation == null) {
                 plugin.text().of(session.trader, "shop-stock-too-low", capacity.toString(), MsgUtil.getTranslateText(shop.item)).send()
                 fail(session, "could not take the items from the shop")
                 return
             }
-            session.holdEscrow(EscrowOrigin.SHOP, items)
-            refreshSigns(shop)
+            session.planEscrow(EscrowOrigin.SHOP, reservation.items)
+            checkpoint(session, { returnEscrowAndFail(session, "could not journal the shop reservation", "purchase-failed") }) {
+                onShop(session, {
+                    val current = if (shopProblem(session) == null) shop.inventory else null
+                    if (current == null || !reservation.apply(current)) {
+                        returnEscrowAndFail(session, "shop inventory changed before reservation", "shop-has-changed")
+                    } else {
+                        session.escrowHeld = true
+                        refreshSigns(shop)
+                        settle(session)
+                    }
+                }, { fail(session, "the shop region is unavailable before reservation") })
+            }
+            return
         }
         settle(session)
     }
@@ -183,15 +216,43 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             session.stage = TradeStage.SETTLING
             session.settlement = Settlement.PENDING
         }
-        record(session)
-        val future = plugin.economyDispatcher.submit("trade ${session.id}") { commitOnQueue(session) }
-        if (!future.isDone) watchTimeout(session, future)
-        future.whenComplete { result, failure -> guarded(session) { onSettled(session, result, unwrap(failure)) } }
+        checkpoint(session, { returnEscrowAndFail(session, "could not journal the payment intent", "purchase-failed") }) {
+            onShop(session, {
+                val problem = shopProblem(session)
+                if (problem != null) {
+                    returnEscrowAndFail(session, "shop changed before payment: $problem", problem)
+                    return@onShop
+                }
+                val future = plugin.economyDispatcher.submit("trade ${session.id}") { commitOnQueue(session) }
+                if (!future.isDone) watchTimeout(session, future)
+                future.whenComplete { result, failure ->
+                    guarded(session) { onSettled(session, result, unwrap(failure)) }
+                }
+            }, { returnEscrowAndFail(session, "the shop region is unavailable before payment", "chest-was-removed") })
+        }
+    }
+
+    private fun checkpoint(session: TradeSession, unavailable: () -> Unit, next: () -> Unit) {
+        journal.recordDurably(session).whenComplete { _, failure ->
+            if (!stopping && !session.terminal) {
+                guarded(session) { if (failure == null) next() else unavailable() }
+            }
+        }
+    }
+
+    private fun recoveryRequired(session: TradeSession, note: String) {
+        synchronized(session.lock) {
+            session.needsAttention = true
+            session.note = note
+        }
+        plugin.logger.severe("Trade ${session.id} requires manual reconciliation: $note")
+        plugin.text().of(session.trader, "purchase-failed").send()
+        fail(session, note)
     }
 
     private fun commitOnQueue(session: TradeSession): SettleResult {
         session.economyStarted = true
-        val shop = session.shop
+        check(!stopping && plugin.economy === session.economy) { "Economy changed before payment" }
         val world = requireNotNull(session.location.world) { "The shop world is not loaded" }
         val transaction = EconomyTransaction.builder()
             .allowLoan(session.kind == TradeKind.PLAYER_BUYS && plugin.config.getBoolean("shop.allow-economy-loan", false))
@@ -212,7 +273,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         }
         // 残高不足の通知に使う残高は、同じキューの中で読む
         val balance = if (!succeeded && transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
-            val account = if (session.kind == TradeKind.PLAYER_BUYS) session.trader else shop.owner
+            val account = if (session.kind == TradeKind.PLAYER_BUYS) session.trader else session.snapshot.owner
             session.economy.getBalance(account, world, session.snapshot.currency)
         } else {
             null
@@ -238,7 +299,8 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             } else {
                 synchronized(session.lock) { session.settlement = Settlement.FAILED }
             }
-            returnEscrowAndFail(session, "economy failure: ${failure ?: "no result"}", "purchase-failed")
+            if (executed) recoveryRequired(session, "economy failure: ${failure ?: "no result"}")
+            else returnEscrowAndFail(session, "economy failure: ${failure ?: "no result"}", "purchase-failed")
             return
         }
         if (!result.succeeded) {
@@ -246,10 +308,13 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             returnEscrowAndFail(session, "payment failed: ${result.transaction.lastError}", null)
             return
         }
-        if (session.kind == TradeKind.PLAYER_BUYS) {
-            onTraderSide(session, { inventory -> deliverToTrader(session, inventory) }, { deliverToOfflineTrader(session) })
-        } else {
-            onShop(session, { deliverToShop(session) }, { compensate(session, "the shop region is unavailable") })
+        transition(session, TradeStage.DELIVERING)
+        checkpoint(session, { recoveryRequired(session, "could not journal confirmed payment before delivery") }) {
+            if (session.kind == TradeKind.PLAYER_BUYS) {
+                onTraderSide(session, { inventory -> deliverToTrader(session, inventory) }, { deliverToOfflineTrader(session) })
+            } else {
+                onShop(session, { deliverToShop(session) }, { compensate(session, "the shop region is unavailable") })
+            }
         }
     }
 
@@ -315,13 +380,13 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     private fun legacyTransfer(session: TradeSession) {
         val shop = session.shop
         val player = Bukkit.getPlayer(session.trader)
-        val inventory = if (session.usesPlayerInventory) player?.inventory else session.inventory
-        if (inventory == null || (session.usesPlayerInventory && (player == null || !Bukkit.isOwnedByCurrentRegion(player)))) {
+        if (session.usesPlayerInventory && (player == null || !Bukkit.isOwnedByCurrentRegion(player))) {
             compensate(session, "the trader is not on the shop thread")
             return
         }
+        val inventory = if (session.usesPlayerInventory) requireNotNull(player).inventory else session.inventory
         try {
-            val dropLocation = player?.location ?: shop.location
+            val dropLocation = player?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.location ?: shop.location
             if (session.kind == TradeKind.PLAYER_BUYS) {
                 shop.sell(session.trader, inventory, dropLocation, session.amount)
             } else {
@@ -644,7 +709,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     /**
      * 参加したプレイヤーへ受け取り待ちのアイテムを渡す。入りきらない分は次回へ持ち越す。
      *
-     * 受け取り待ちはファイルから取り出して（[claimed] に預けて）から渡す。渡せなかった分・切断・停止の場合は戻す。
+     * 受け取り待ちはファイル上で予約し、[claimed] に預けてから渡す。渡せなかった分・切断・停止の場合は戻す。
      * [claimed] から取り除けた側だけがその品物を扱う（停止処理と配達が同じ品物を二重に扱わない）。
      */
     fun deliverPending(player: Player) {
@@ -665,6 +730,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             OwnerThreads.forPlayer(plugin, playerId, { online ->
                 try {
                     if (!claimed.remove(playerId, items)) return@forPlayer
+                    if (online.isDead) {
+                        journal.restorePending(playerId, items)
+                        return@forPlayer
+                    }
                     val kept = ArrayList<TradeJournal.PendingItem>()
                     var delivered = 0
                     for (entry in items) {
@@ -680,7 +749,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                             kept += entry
                         }
                     }
-                    journal.restorePending(playerId, kept)
+                    journal.finishClaim(playerId, items, kept)
                     if (delivered > 0) plugin.text().of(online, "trade-items-returned", delivered.toString()).send()
                     if (kept.isNotEmpty()) plugin.text().of(online, "trade-items-pending", kept.size.toString()).send()
                 } finally {
@@ -743,7 +812,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             return
         }
         OwnerThreads.forPlayer(plugin, session.trader,
-            { player -> if (!stopping) guarded(session) { task(player.inventory) } },
+            { player -> if (!stopping) guarded(session) { if (player.isDead) gone() else task(player.inventory) } },
             { if (!stopping) guarded(session) { gone() } })
     }
 
@@ -781,8 +850,8 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     /** ショップの存在とスナップショットの一致を確認する。問題があれば通知に使う言語キー */
     private fun shopProblem(session: TradeSession): String? {
         val shop = session.shop
-        if (plugin.economy == null) return "purchase-failed"
-        if (!shopStillHere(session) || !Util.canBeShop(session.location.block)) return "chest-was-removed"
+        if (plugin.economy !== session.economy) return "purchase-failed"
+        if (!Util.isLoaded(session.location) || !shopStillHere(session) || !Util.canBeShop(session.location.block)) return "chest-was-removed"
         if (!shop.price.isFinite() || shop.price < 0) return "purchase-failed"
         if (session.info.hasChanged(shop) || !session.snapshot.matches(shop)) return "shop-has-changed"
         return null
