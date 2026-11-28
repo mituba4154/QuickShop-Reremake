@@ -40,9 +40,8 @@ authors:
   - efekurbann
   - tdiant
 description: Economy Shops plugin
-depend:
-  - NegiLib
 softdepend:
+  - NegiLib
   - Vault
   - Reserve
   - PlaceholderAPI

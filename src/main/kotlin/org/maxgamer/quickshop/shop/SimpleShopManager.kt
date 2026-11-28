@@ -59,7 +59,6 @@ import org.maxgamer.quickshop.localization.LocalizedMessagePair
 import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.shop.trade.TradeCoordinator
 import org.maxgamer.quickshop.shop.trade.TradeKind
-import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PlayerFinder
@@ -385,7 +384,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     fun openCreationInventory(player: Player, info: Info, presetPrice: String?) {
         val selectType = info.action == ShopAction.CREATE_TYPE_INPUT
         val buying = QuickShop.getPermissionManager().hasPermission(player, "quickshop.create.buy")
-        NegiShopInventory.openCreation(plugin, player, info.item, selectType, buying, presetPrice,
+        plugin.shopInventory.openCreation(player, info.item, selectType, buying, presetPrice,
             { type, price ->
                 // 開いた後に別の操作へ置き換わっていれば無視する
                 if (actions[player.uniqueId] !== info) return@openCreation
@@ -862,12 +861,12 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         lines += plugin.text().of(player, "menu.item-name-and-price", (quantity.toLong() * item.amount).toString(),
             MsgUtil.getTranslateText(item), format(total, shop)).forLocale()
         lines += details
-        NegiShopInventory.openTradeResult(plugin, player, item, plugin.text().of(player, title).forLocale(), lines)
+        plugin.shopInventory.openTradeResult(player, item, plugin.text().of(player, title).forLocale(), lines)
     }
 
     override fun sendShopInfo(p: Player, shop: Shop) {
         val available = if (shop.isSelling) shop.remainingStock else shop.remainingSpace
-        NegiShopInventory.openProduct(plugin, p, shop, format(shop.price, shop), available)
+        plugin.shopInventory.openProduct(p, shop, format(shop.price, shop), available)
     }
 
     override fun shopIsNotValid(uuid: UUID, info: Info, shop: Shop): Boolean =

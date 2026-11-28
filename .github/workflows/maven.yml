@@ -30,10 +30,18 @@ jobs:
       - name: Verify the distribution JAR
         run: |
           python3 - <<'PYTHON'
+          import re
           from zipfile import ZipFile
           with ZipFile("target/QuickShop.jar") as jar:
               descriptor = jar.read("plugin.yml").decode()
-          for required in ("main: org.maxgamer.quickshop.QuickShop", "folia-supported: true", "- NegiLib"):
+              if any(entry.startswith("org/mituba01/negilib/") for entry in jar.namelist()):
+                  raise SystemExit("QuickShop.jar bundles NegiLib classes.")
+          dependencies = {}
+          for match in re.finditer(r"^(depend|softdepend):[ \t]*\n((?:[ \t]+- [^\n]+\n?)+)", descriptor, re.M):
+              dependencies[match[1]] = match[2].split()
+          if "NegiLib" in dependencies.get("depend", []) or "NegiLib" not in dependencies.get("softdepend", []):
+              raise SystemExit("NegiLib must be listed as a soft dependency.")
+          for required in ("main: org.maxgamer.quickshop.QuickShop", "folia-supported: true"):
               if required not in descriptor:
                   raise SystemExit(f"plugin.yml is missing: {required}")
           print("target/QuickShop.jar contains the expected plugin descriptor.")

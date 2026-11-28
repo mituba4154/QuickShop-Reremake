@@ -39,7 +39,6 @@ import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat
 import org.maxgamer.quickshop.localization.game.game.GameLanguage
 import org.maxgamer.quickshop.localization.game.game.MojangGameLanguageImpl
 import org.maxgamer.quickshop.shop.ShopTransactionMessageContainer
-import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.util.logging.container.PluginGlobalAlertLog
 import java.io.File
 import java.io.IOException
@@ -556,7 +555,7 @@ object MsgUtil {
             )
         }
         val title = text.of(sender, "controlpanel.infomation").forLocale()
-        NegiShopInventory.openControls(plugin, sender, shop, title, options)
+        plugin.shopInventory.openControls(sender, shop, title, options)
     }
 
     @JvmRecord

@@ -52,7 +52,6 @@ import org.maxgamer.quickshop.api.event.ShopModeratorChangedEvent
 import org.maxgamer.quickshop.api.event.ShopOwnerNameGettingEvent
 import org.maxgamer.quickshop.api.event.ShopPriceChangeEvent
 import org.maxgamer.quickshop.api.event.ShopSignUpdateEvent
-import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.api.event.ShopTaxAccountGettingEvent
 import org.maxgamer.quickshop.api.event.ShopTypeChangeEvent
 import org.maxgamer.quickshop.api.event.ShopUnloadEvent
@@ -1186,7 +1185,7 @@ open class ContainerShop : Shop {
             Util.debugLog("Inventory preview was canceled by a plugin.")
             return
         }
-        NegiShopInventory.openPreview(plugin, player, preview)
+        plugin.shopInventory.openPreview(player, preview)
     }
 
     override fun saveToInfoStorage(): ShopInfoStorage = ShopInfoStorage(

@@ -7,6 +7,7 @@
     "confirm": "Confirm trade",
     "close": "Close",
     "selected-quantity": "Quantity: {0}",
+    "chat-input": "Enter the value in chat, or type cancel to close the shop menu.",
     "open-failed": "The shop inventory could not be opened.",
     "all": "Trade all",
     "create": "Create shop",

@@ -51,7 +51,6 @@ import org.maxgamer.quickshop.api.shop.ShopAction
 import org.maxgamer.quickshop.shop.SimpleInfo
 import org.maxgamer.quickshop.shop.SimpleShopManager
 import org.maxgamer.quickshop.shop.trade.OwnerThreads
-import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.util.InteractUtil
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PermissionChecker
@@ -292,7 +291,7 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         val info: Info = SimpleInfo(shop.location, ShopAction.BUY, null, null, shop, false)
         actions[p.uniqueId] = info
         val manager = plugin.shopManager as SimpleShopManager
-        NegiShopInventory.openTrade(plugin, p, shop, manager.format(price, shop), maximum, available,
+        plugin.shopInventory.openTrade(p, shop, manager.format(price, shop), maximum, available,
             { amount -> manager.handleActionInput(p, info, amount) },
             { actions.remove(p.uniqueId, info) })
     }

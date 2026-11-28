@@ -86,7 +86,7 @@ import org.maxgamer.quickshop.shop.ShopLoader
 import org.maxgamer.quickshop.shop.ShopPurger
 import org.maxgamer.quickshop.shop.SimpleShopManager
 import org.maxgamer.quickshop.shop.VirtualDisplayItem
-import org.maxgamer.quickshop.ui.NegiShopInventory
+import org.maxgamer.quickshop.ui.ShopInventory
 import org.maxgamer.quickshop.util.GameVersion
 import org.maxgamer.quickshop.util.HttpUtil
 import org.maxgamer.quickshop.util.JsonUtil
@@ -139,8 +139,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     /** 停止時にまとめてキャンセルする定期タスク */
     private val timerTaskList = CopyOnWriteArrayList<ScheduledTask>()
 
-    @Volatile
-    private var negiInitialized = false
+    internal val shopInventory = ShopInventory(this)
 
     /** PacketEvents による仮想表示の管理リスナーを登録したか */
     private var virtualDisplayLoaded = false
@@ -589,10 +588,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
      */
     final override fun onDisable() {
         logger.info("QuickShop is finishing remaining work, this may need a while...")
-        if (negiInitialized) {
-            negiInitialized = false
-            NegiShopInventory.closeSessions(this)
-        }
+        shopInventory.close()
         val integrations = if (::integrationManager.isInitialized) integrationManager else null
         integrations?.callIntegrationsUnload(IntegrateStage.onUnloadBegin)
 
@@ -755,18 +751,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             } catch (_: Throwable) {
             }
         }
-        // ショップの UI は NegiLib 必須（plugin.yml の depend）。サービスが取れなければ何も登録せずに止める
-        try {
-            NegiShopInventory.initialize()
-            negiInitialized = true
-        } catch (failure: RuntimeException) {
-            disableForMissingNegiLib(failure)
-            return
-        } catch (failure: LinkageError) {
-            disableForMissingNegiLib(failure)
-            return
-        }
-        logger.info("NegiLib inventory UI is ready.")
+        shopInventory.initialize()
         economyDispatcher.start()
         val enableTimer = Timer(true)
         integrationManager.callIntegrationsLoad(IntegrateStage.onEnableBegin)
@@ -900,16 +885,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         }
         Util.debugLog("Now using display-type: " + AbstractDisplayItem.getNowUsing().name)
         logger.info("QuickShop Loaded! " + enableTimer.stopAndGetTimePassed() + " ms.")
-    }
-
-    private fun disableForMissingNegiLib(failure: Throwable) {
-        logger.log(
-            Level.SEVERE,
-            "Disabling QuickShop: the NegiLib API 1.22 inventory UI service is unavailable (${failure.message ?: failure.javaClass.name}). " +
-                "Install and enable a compatible NegiLib build, then restart the server.",
-            failure
-        )
-        Bukkit.getPluginManager().disablePlugin(this)
     }
 
     /** config.yml の limits セクションを読む */

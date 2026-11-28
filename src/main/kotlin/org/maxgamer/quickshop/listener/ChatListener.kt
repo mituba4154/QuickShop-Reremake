@@ -39,6 +39,10 @@ class ChatListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             Util.debugLog("Ignored a chat event (Cancelled by another plugin, you can force process by turn on ignore-cancel-chat-event)")
             return
         }
+        if (plugin.shopInventory.handleChat(e.player, e.message.trim())) {
+            e.isCancelled = true
+            return
+        }
         if (!plugin.shopManager.actions.containsKey(e.player.uniqueId)) {
             return
         }
