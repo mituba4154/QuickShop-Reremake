@@ -20,7 +20,6 @@
 package org.maxgamer.quickshop.listener;
 
 import org.bukkit.Location;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -144,13 +143,9 @@ public class DisplayProtectionListener extends AbstractProtectionListener {
         if (event.getState() != State.CAUGHT_ENTITY) {
             return;
         }
-        if (event.getCaught() == null) {
+        if (!(event.getCaught() instanceof Item item)) {
             return;
         }
-        if (event.getCaught().getType() != EntityType.DROPPED_ITEM) {
-            return;
-        }
-        final Item item = (Item) event.getCaught();
         final ItemStack is = item.getItemStack();
         if (!AbstractDisplayItem.checkIsGuardItemStack(is)) {
             return;

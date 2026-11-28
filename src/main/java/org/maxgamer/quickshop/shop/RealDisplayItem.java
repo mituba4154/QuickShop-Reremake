@@ -22,7 +22,6 @@ package org.maxgamer.quickshop.shop;
 import lombok.ToString;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.util.Vector;
@@ -168,10 +167,9 @@ public class RealDisplayItem extends AbstractDisplayItem {
         }
 
         for (Entity entity : elist) {
-            if (entity.getType() != EntityType.DROPPED_ITEM) {
+            if (!(entity instanceof Item eItem)) {
                 continue;
             }
-            Item eItem = (Item) entity;
             UUID displayUUID = this.item.getUniqueId();
             if (!eItem.getUniqueId().equals(displayUUID)) {
                 if (AbstractDisplayItem.checkIsTargetShopDisplay(eItem.getItemStack(), this.shop)) {

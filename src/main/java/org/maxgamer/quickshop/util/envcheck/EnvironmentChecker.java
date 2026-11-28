@@ -25,9 +25,7 @@ import org.bukkit.Bukkit;
 import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.AbstractDisplayItem;
-import org.maxgamer.quickshop.api.shop.DisplayType;
 import org.maxgamer.quickshop.shop.VirtualDisplayItem;
-import org.maxgamer.quickshop.util.GameVersion;
 import org.maxgamer.quickshop.util.JsonUtil;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.ReflectFactory;
@@ -343,47 +341,22 @@ public final class EnvironmentChecker {
 
     @EnvCheckEntry(name = "Virtual DisplayItem Support Test", priority = 7)
     public ResultContainer virtualDisplaySupportTest() {
-        String nmsVersion = ReflectFactory.getNMSVersion();
-        GameVersion gameVersion = GameVersion.get(nmsVersion);
-        Throwable throwable;
-        if (!gameVersion.isVirtualDisplaySupports()) {
-            throwable = new IllegalStateException("This game version " + gameVersion + " not supports Virtual DisplayItem.");
-        } else {
-            if (plugin.getServer().getPluginManager().getPlugin("ProtocolLib") != null) {
-                throwable = VirtualDisplayItem.PacketFactory.testFakeItem();
-            } else {
-                AbstractDisplayItem.setNotSupportVirtualItem(true);
-                return new ResultContainer(CheckResult.WARNING, "ProtocolLib is not installed, virtual DisplayItem seems will not work on your server.");
-            }
+        boolean available = Bukkit.getPluginManager().isPluginEnabled("packetevents")
+                && VirtualDisplayItem.isPacketEventsReady();
+        AbstractDisplayItem.setNotSupportVirtualItem(!available);
+        if (!available) {
+            return new ResultContainer(CheckResult.WARNING, "Install PacketEvents to enable the virtual shop item display.");
         }
-        if (throwable != null) {
-            Util.debugLog(throwable.getMessage());
-            MsgUtil.debugStackTrace(throwable.getStackTrace());
-            AbstractDisplayItem.setNotSupportVirtualItem(true);
-            //do not throw
-            plugin.getLogger().log(Level.SEVERE, "Virtual DisplayItem Support Test: Failed to initialize VirtualDisplayItem", throwable);
-            return new ResultContainer(CheckResult.WARNING, "Virtual DisplayItem seems to not work on this Minecraft server, Make sure QuickShop, ProtocolLib and server builds are up to date.");
-        } else {
-            return new ResultContainer(CheckResult.PASSED, "Passed checks");
-        }
+        return new ResultContainer(CheckResult.PASSED, "PacketEvents is ready");
     }
-
 
     @EnvCheckEntry(name = "Minecraft Version", priority = 9)
     public ResultContainer gamerVersionSupportTest() {
         String version = Bukkit.getMinecraftVersion();
-        if (!version.equals("26.3")) {
-            return new ResultContainer(CheckResult.WARNING, "This build targets Minecraft 26.3. Running version: " + version);
+        if (!version.matches("1\\.(20|21)(\\.\\d+)?|26\\.[1-3]")) {
+            return new ResultContainer(CheckResult.WARNING, "This build targets Minecraft 1.20 to 26.3. Running version: " + version);
         }
         return new ResultContainer(CheckResult.PASSED, "Minecraft " + version);
-    }
-
-    @EnvCheckEntry(name = "PacketListenerAPI Conflict Test", priority = 10)
-    public ResultContainer plapiConflictTest() {
-        if (plugin.isDisplayEnabled() && AbstractDisplayItem.getNowUsing() == DisplayType.VIRTUALITEM && Bukkit.getPluginManager().isPluginEnabled("ProtocolLib") && Bukkit.getPluginManager().isPluginEnabled("PacketListenerAPI")) {
-            return new ResultContainer(CheckResult.WARNING, "Virtual DisplayItem may stop working on your server. We are already aware that [PacketListenerAPI] and [ProtocolLib] are conflicting. (QuickShops requirement to send fake items). If your display is not showing, please uninstall [PacketListenerAPI].");
-        }
-        return new ResultContainer(CheckResult.PASSED, "Passed checks");
     }
 
     /* No idea why ghost adding this check, groupmanager should work along with QS

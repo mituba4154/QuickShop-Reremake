@@ -475,17 +475,8 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         Bukkit.getPluginManager().registerEvents(this.compatibilityTool, this);
         compatibilityTool.searchAndRegisterPlugins();
         if (this.display) {
-            //VirtualItem support
             if (AbstractDisplayItem.getNowUsing() == DisplayType.VIRTUALITEM) {
-                getLogger().info("Using Virtual Item display, loading ProtocolLib support...");
-                Plugin protocolLibPlugin = Bukkit.getPluginManager().getPlugin("ProtocolLib");
-                if (protocolLibPlugin != null && Util.verifyClassLoader(protocolLibPlugin) && protocolLibPlugin.isEnabled()) {
-                    getLogger().info("Successfully loaded ProtocolLib support!");
-                } else {
-                    getLogger().warning("Failed to load ProtocolLib support, fallback to real item display");
-                    getConfig().set("shop.display-type", 0);
-                    saveConfiguration();
-                }
+                VirtualDisplayItem.VirtualDisplayItemManager.load();
             }
             if (AbstractDisplayItem.getNowUsing() == DisplayType.REALITEM) {
                 getLogger().warning("You're using Real Display system and that may cause your server lagg, switch to Virtual Display system if you can! (Checkout display-type option in config.yml)");
@@ -742,9 +733,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         if (shopManager != null) {
             shopManager.clear();
         }
-        if (AbstractDisplayItem.getNowUsing() == DisplayType.VIRTUALITEM) {
-            VirtualDisplayItem.VirtualDisplayItemManager.unload();
-        }
+        VirtualDisplayItem.VirtualDisplayItemManager.unload();
 
         Util.debugLog("Cleaning up database queues...");
         if (this.getDatabaseManager() != null) {
@@ -1708,7 +1697,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         if (selectedVersion == 87) {
             getConfig().set("plugin.BlockHub.enable", true);
             getConfig().set("plugin.BlockHub.only", false);
-            if (Bukkit.getPluginManager().getPlugin("ProtocolLib") != null) {
+            if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
                 getConfig().set("shop.display-type", 2);
             }
             getConfig().set("config-version", 88);
