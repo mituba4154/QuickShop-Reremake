@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ProtectionCheckStatus.java
+ * This file is a part of project QuickShop, the name is ProtectionCheckStatus.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,15 +17,9 @@
  *
  */
 
-package org.maxgamer.quickshop.api.event;
+package org.maxgamer.quickshop.api.event
 
-public enum ProtectionCheckStatus {
+enum class ProtectionCheckStatus(@JvmField internal val statusCode: Int) {
     BEGIN(0),
-    END(1);
-
-    final int statusCode;
-
-    ProtectionCheckStatus(int statusCode) {
-        this.statusCode = statusCode;
-    }
+    END(1)
 }

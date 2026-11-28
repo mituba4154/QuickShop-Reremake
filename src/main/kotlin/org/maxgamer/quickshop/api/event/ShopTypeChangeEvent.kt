@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ShopUnloadEvent.java
+ * This file is a part of project QuickShop, the name is ShopTypeChangeEvent.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,34 +17,18 @@
  *
  */
 
-package org.maxgamer.quickshop.api.event;
+package org.maxgamer.quickshop.api.event
 
-import org.jetbrains.annotations.NotNull;
-import org.maxgamer.quickshop.api.shop.Shop;
+import org.bukkit.event.Cancellable
+import org.maxgamer.quickshop.api.shop.Shop
+import org.maxgamer.quickshop.api.shop.ShopType
 
-/**
- * Getting the unloading shop, Can't cancel.
- */
-public class ShopUnloadEvent extends AbstractQSEvent {
+open class ShopTypeChangeEvent(open val shop: Shop, open val oldType: ShopType?, open val newType: ShopType?) : AbstractQSEvent(), Cancellable {
+    private var cancelled = false
 
-    @NotNull
-    private final Shop shop;
+    override fun isCancelled(): Boolean = cancelled
 
-    /**
-     * Getting the unloading shop, Can't cancel.
-     *
-     * @param shop The shop to unload
-     */
-    public ShopUnloadEvent(@NotNull Shop shop) {
-        this.shop = shop;
-    }
-
-    /**
-     * Gets the shop
-     *
-     * @return the shop
-     */
-    public @NotNull Shop getShop() {
-        return this.shop;
+    override fun setCancelled(cancelled: Boolean) {
+        this.cancelled = cancelled
     }
 }

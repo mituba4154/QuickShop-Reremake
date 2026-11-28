@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is QSConfigurationReloadEvent.java
+ * This file is a part of project QuickShop, the name is EconomyCommitEvent.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,24 +17,17 @@
  *
  */
 
-package org.maxgamer.quickshop.api.event;
+package org.maxgamer.quickshop.api.event
 
-import org.maxgamer.quickshop.QuickShop;
+import org.bukkit.event.Cancellable
+import org.maxgamer.quickshop.api.economy.EconomyTransaction
 
-public class QSConfigurationReloadEvent extends AbstractQSEvent {
+open class EconomyCommitEvent(open val transaction: EconomyTransaction?) : AbstractQSEvent(), Cancellable {
+    private var cancelled = false
 
-    private final QuickShop instance;
+    override fun isCancelled(): Boolean = cancelled
 
-    /**
-     * Called when Quickshop plugin reloaded
-     *
-     * @param instance Quickshop instance
-     */
-    public QSConfigurationReloadEvent(QuickShop instance) {
-        this.instance = instance;
-    }
-
-    public QuickShop getInstance() {
-        return instance;
+    override fun setCancelled(cancelled: Boolean) {
+        this.cancelled = cancelled
     }
 }
