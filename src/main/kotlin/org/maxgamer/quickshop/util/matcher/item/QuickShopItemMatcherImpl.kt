@@ -45,18 +45,18 @@ import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.util.reload.Reloadable
 
-class QuickShopItemMatcherImpl(private val plugin: QuickShop) : ItemMatcher, Reloadable {
+class QuickShopItemMatcherImpl(private val quickShop: QuickShop) : ItemMatcher, Reloadable {
     private lateinit var itemMetaMatcher: ItemMetaMatcher
     private var workType = 0
 
     init {
-        plugin.reloadManager.register(this)
+        quickShop.reloadManager.register(this)
         init()
     }
 
     private fun init() {
-        itemMetaMatcher = ItemMetaMatcher(requireNotNull(plugin.config.getConfigurationSection("matcher.item")), this)
-        workType = plugin.config.getInt("matcher.work-type")
+        itemMetaMatcher = ItemMetaMatcher(requireNotNull(quickShop.config.getConfigurationSection("matcher.item")), this)
+        workType = quickShop.config.getInt("matcher.work-type")
     }
 
     /**
@@ -64,14 +64,16 @@ class QuickShopItemMatcherImpl(private val plugin: QuickShop) : ItemMatcher, Rel
      *
      * @return Provider name
      */
-    override fun getName(): String = plugin.name
+    override val name: String
+        get() = quickShop.name
 
     /**
      * Gets the ItemMatcher provider plugin instance
      *
      * @return Provider Plugin instance
      */
-    override fun getPlugin(): Plugin = plugin
+    override val plugin: Plugin
+        get() = quickShop
 
     /**
      * Tests ItemStacks is matches
@@ -121,7 +123,7 @@ class QuickShopItemMatcherImpl(private val plugin: QuickShop) : ItemMatcher, Rel
 
         val require = requireStack.clone().apply { amount = 1 }
         val given = givenStack.clone().apply { amount = 1 }
-        if (ShopItemIds.matches(plugin, require, given)) {
+        if (ShopItemIds.matches(quickShop, require, given)) {
             return true
         }
         if (workType == 1) {

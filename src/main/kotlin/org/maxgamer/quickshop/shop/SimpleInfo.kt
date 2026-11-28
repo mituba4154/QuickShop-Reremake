@@ -34,46 +34,26 @@ import java.util.UUID
  * 取引用の Info は開いた時点のショップの状態を保持し、実行時に [hasChanged] で差し替えや変更を検出する。
  */
 class SimpleInfo(
-    private val loc: Location,
-    private var action: ShopAction,
+    override val location: Location,
+    override var action: ShopAction,
     item: ItemStack?,
-    private val last: Block?,
+    override val signBlock: Block?,
     shop: Shop?,
     private val bypass: Boolean
 ) : Info {
-    private val item: ItemStack? = item?.clone()
+    private val itemStack: ItemStack? = item?.clone()
     private val trade: TradeSnapshot? = shop?.let(::TradeSnapshot)
-    private var shopType: ShopType = shop?.shopType ?: ShopType.SELLING
-    private var pendingCreateMessage: String? = null
+    override var shopType: ShopType = shop?.shopType ?: ShopType.SELLING
+
+    /** Pending create message, use as temporary store when creating shop needs select shop type. */
+    override var pendingCreateMessage: String? = null
 
     constructor(loc: Location, action: ShopAction, item: ItemStack?, last: Block?, bypass: Boolean) :
         this(loc, action, item, last, null, bypass)
 
-    override fun getShopType(): ShopType = shopType
-
-    override fun setShopType(shopType: ShopType) {
-        this.shopType = shopType
-    }
-
-    override fun getAction(): ShopAction = action
-
-    override fun setAction(action: ShopAction) {
-        this.action = action
-    }
-
     /** 作成用の Info にのみ存在する */
-    override fun getItem(): ItemStack = checkNotNull(item) { "This info was not created for shop creation" }
-
-    /** Pending create message, use as temporary store when creating shop needs select shop type. */
-    override fun getPendingCreateMessage(): String? = pendingCreateMessage
-
-    override fun setPendingCreateMessage(pendingCreateMessage: String?) {
-        this.pendingCreateMessage = pendingCreateMessage
-    }
-
-    override fun getLocation(): Location = loc
-
-    override fun getSignBlock(): Block? = last
+    override val item: ItemStack
+        get() = checkNotNull(itemStack) { "This info was not created for shop creation" }
 
     override fun hasChanged(shop: Shop): Boolean {
         val snapshot = trade ?: return true
@@ -88,10 +68,11 @@ class SimpleInfo(
             !shop.matches(snapshot.item)
     }
 
-    override fun isBypassed(): Boolean = bypass
+    override val isBypassed: Boolean
+        get() = bypass
 
     override fun toString(): String =
-        "SimpleInfo(last=$last, loc=$loc, bypass=$bypass, action=$action, item=$item, trade=$trade, " +
+        "SimpleInfo(last=$signBlock, loc=$location, bypass=$bypass, action=$action, item=$itemStack, trade=$trade, " +
             "pendingCreateMessage=$pendingCreateMessage, shopType=$shopType)"
 
     private data class TradeSnapshot(

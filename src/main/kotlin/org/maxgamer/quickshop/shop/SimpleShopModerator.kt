@@ -20,6 +20,7 @@
 package org.maxgamer.quickshop.shop
 
 import com.google.gson.JsonSyntaxException
+import com.google.gson.annotations.SerializedName
 import org.maxgamer.quickshop.api.shop.ShopModerator
 import org.maxgamer.quickshop.util.JsonUtil
 import java.util.UUID
@@ -28,12 +29,15 @@ import java.util.UUID
  * Contains shop's moderators infomations, owner, staffs etc.
  * You must save the ContainerShop after modify this
  *
- * DB には Gson で `owner` と `staffs` を保存するため、フィールド名を変えないこと。
+ * DB には Gson で `owner` と `staffs` を保存するため、@SerializedName のキー名を変えないこと。
  */
 class SimpleShopModerator : ShopModerator, Cloneable {
-    // Gson で欠けたデータを読んだ場合のみ null になる
-    private var owner: UUID? = null
-    private var staffs: MutableList<UUID> = ArrayList()
+    // Gson で欠けたデータを読んだ場合のみ null になる。保存形式のキー名は owner / staffs のまま
+    @SerializedName("owner")
+    private var ownerId: UUID? = null
+
+    @SerializedName("staffs")
+    private var staffList: MutableList<UUID> = ArrayList()
 
     /** Gson 用 */
     constructor()
@@ -44,7 +48,7 @@ class SimpleShopModerator : ShopModerator, Cloneable {
      * @param owner The owner
      */
     constructor(owner: UUID) {
-        this.owner = owner
+        this.ownerId = owner
     }
 
     /**
@@ -54,58 +58,57 @@ class SimpleShopModerator : ShopModerator, Cloneable {
      * @param staffs The staffs
      */
     constructor(owner: UUID, staffs: MutableList<UUID>) {
-        this.owner = owner
-        this.staffs = staffs
+        this.ownerId = owner
+        this.staffList = staffs
     }
 
     /** 保存データに所有者が含まれていたか */
     internal val hasOwner: Boolean
-        get() = owner != null
+        get() = ownerId != null
 
     override fun addStaff(player: UUID): Boolean {
-        if (player in staffs) return false
-        staffs.add(player)
+        if (player in staffList) return false
+        staffList.add(player)
         return true
     }
 
     override fun clearStaffs() {
-        staffs.clear()
+        staffList.clear()
     }
 
     @Suppress("MethodDoesntCallSuperMethod")
     override fun clone(): SimpleShopModerator = SimpleShopModerator().also {
-        it.owner = owner
-        it.staffs = staffs
+        it.ownerId = ownerId
+        it.staffList = staffList
     }
 
     override fun toString(): String = serialize(this)
 
-    override fun delStaff(player: UUID): Boolean = staffs.remove(player)
+    override fun delStaff(player: UUID): Boolean = staffList.remove(player)
 
     override fun isModerator(player: UUID): Boolean = isOwner(player) || isStaff(player)
 
-    override fun isOwner(player: UUID): Boolean = player == owner
+    override fun isOwner(player: UUID): Boolean = player == ownerId
 
-    override fun isStaff(player: UUID): Boolean = player in staffs
+    override fun isStaff(player: UUID): Boolean = player in staffList
 
-    override fun getOwner(): UUID = checkNotNull(owner) { "The shop moderator data has no owner" }
+    override var owner: UUID
+        get() = checkNotNull(ownerId) { "The shop moderator data has no owner" }
+        set(player) {
+            ownerId = player
+        }
 
-    override fun setOwner(player: UUID) {
-        owner = player
-    }
-
-    override fun getStaffs(): MutableList<UUID> = staffs
-
-    override fun setStaffs(players: List<UUID>) {
-        // 既存実装と同じく受け取ったリストをそのまま保持する
-        @Suppress("UNCHECKED_CAST")
-        staffs = players as MutableList<UUID>
-    }
+    override var staffs: List<UUID>
+        get() = staffList
+        set(players) {
+            // 既存実装と同じく受け取ったリストをそのまま保持する
+            staffList = players as MutableList<UUID>
+        }
 
     override fun equals(other: Any?): Boolean =
-        this === other || (other is SimpleShopModerator && owner == other.owner && staffs == other.staffs)
+        this === other || (other is SimpleShopModerator && ownerId == other.ownerId && staffList == other.staffList)
 
-    override fun hashCode(): Int = 31 * (owner?.hashCode() ?: 0) + staffs.hashCode()
+    override fun hashCode(): Int = 31 * (ownerId?.hashCode() ?: 0) + staffList.hashCode()
 
     companion object {
         @JvmStatic

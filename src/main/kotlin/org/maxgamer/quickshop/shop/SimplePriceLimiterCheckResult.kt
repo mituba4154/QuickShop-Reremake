@@ -23,22 +23,12 @@ import org.maxgamer.quickshop.api.shop.PriceLimiterCheckResult
 import org.maxgamer.quickshop.api.shop.PriceLimiterStatus
 
 data class SimplePriceLimiterCheckResult(
-    private var status: PriceLimiterStatus,
-    private var min: Double,
-    private var max: Double,
-    private var priceShouldBe: Double,
-    private var maxDigit: Int
+    override var status: PriceLimiterStatus,
+    override var min: Double,
+    override var max: Double,
+    override var priceShouldBe: Double,
+    override var maxDigit: Int
 ) : PriceLimiterCheckResult {
-    override fun getStatus(): PriceLimiterStatus = status
-
-    override fun getMin(): Double = min
-
-    override fun getMax(): Double = max
-
-    override fun getPriceShouldBe(): Double = priceShouldBe
-
-    override fun getMaxDigit(): Int = maxDigit
-
     fun min(min: Double): SimplePriceLimiterCheckResult = apply { this.min = min }
 
     fun max(max: Double): SimplePriceLimiterCheckResult = apply { this.max = max }

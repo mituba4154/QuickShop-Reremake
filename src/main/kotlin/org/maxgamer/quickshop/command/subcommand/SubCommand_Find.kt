@@ -26,7 +26,7 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.api.shop.Shop
-import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.toLegacyText
+import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.Companion.toLegacyText
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.Util

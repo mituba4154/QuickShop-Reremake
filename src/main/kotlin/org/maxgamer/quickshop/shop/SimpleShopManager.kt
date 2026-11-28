@@ -79,9 +79,20 @@ import kotlin.math.floor
  * [handleActionInput] を通り、プレイヤーとショップの両方を所有するスレッド上で同期的に完結させる。
  */
 class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable {
-    private val shops: MutableMap<String, MutableMap<ShopChunk, MutableMap<Location, Shop>>> = ConcurrentHashMap()
-    private val loadedShops: MutableSet<Shop> = ConcurrentHashMap.newKeySet()
-    private val actions: MutableMap<UUID, Info> = ConcurrentHashMap()
+    /**
+     * Returns a map of World - Chunk - Shop
+     */
+    override val shops: MutableMap<String, MutableMap<ShopChunk, MutableMap<Location, Shop>>> = ConcurrentHashMap()
+
+    /**
+     * Get all loaded shops.
+     */
+    override val loadedShops: MutableSet<Shop> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * @return Returns the Map. Info contains what their last question etc was.
+     */
+    override val actions: MutableMap<UUID, Info> = ConcurrentHashMap()
 
     // 取引実行中のショップ（ランタイム ID）。再入による二重取引を防ぐ
     private val tradingShops: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
@@ -97,7 +108,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         private set
     var cacheUnlimitedShopAccount: Trader? = null
         private set
-    private lateinit var priceLimiter: SimplePriceLimiter
+    private lateinit var simplePriceLimiter: SimplePriceLimiter
     private var useOldCanBuildAlgorithm = false
     private var autoSign = false
 
@@ -119,7 +130,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             }
             cacheUnlimitedShopAccount = resolveTrader(account)
         }
-        priceLimiter = SimplePriceLimiter(plugin)
+        simplePriceLimiter = SimplePriceLimiter(plugin)
         useOldCanBuildAlgorithm = plugin.config.getBoolean("limits.old-algorithm")
         autoSign = plugin.config.getBoolean("shop.auto-sign")
     }
@@ -159,15 +170,11 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     }
 
     /**
-     * Returns a map of World - Chunk - Shop
-     */
-    override fun getShops(): MutableMap<String, MutableMap<ShopChunk, MutableMap<Location, Shop>>> = shops
-
-    /**
      * Returns a new shop iterator object, allowing iteration over shops easily, instead of sorting
      * through a 3D map.
      */
-    override fun getShopIterator(): Iterator<Shop> = ShopIterator()
+    override val shopIterator: Iterator<Shop>
+        get() = ShopIterator()
 
     /**
      * Removes all shops from memory and the world. Does not delete them from the database. Call
@@ -489,40 +496,31 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     }
 
     /**
-     * @return Returns the Map. Info contains what their last question etc was.
-     */
-    override fun getActions(): MutableMap<UUID, Info> = actions
-
-    /**
-     * Get all loaded shops.
-     */
-    override fun getLoadedShops(): MutableSet<Shop> = loadedShops
-
-    /**
      * Get a players all shops.
      *
      * Make sure you have caching this, because this need a while to get player's all shops
      */
     override fun getPlayerAllShops(playerUUID: UUID): MutableList<Shop> =
-        getAllShops().filterTo(ArrayList(10)) { it.owner == playerUUID }
+        allShops.filterTo(ArrayList(10)) { it.owner == playerUUID }
 
     /**
      * Returns all shops in the whole database, include unloaded.
      *
      * Make sure you have caching this, because this need a while to get all shops
      */
-    override fun getAllShops(): MutableList<Shop> {
-        val all = ArrayList<Shop>()
-        for (inWorld in shops.values) {
-            for (inChunk in inWorld.values) all.addAll(inChunk.values)
+    override val allShops: MutableList<Shop>
+        get() {
+            val all = ArrayList<Shop>()
+            for (inWorld in shops.values) {
+                for (inChunk in inWorld.values) all.addAll(inChunk.values)
+            }
+            return all
         }
-        return all
-    }
 
     /**
      * Get the all shops in the world.
      */
-    override fun getShopsInWorld(world: World): MutableList<Shop> = getAllShops().filterTo(ArrayList()) {
+    override fun getShopsInWorld(world: World): MutableList<Shop> = allShops.filterTo(ArrayList()) {
         val location = it.location
         location.isWorldLoaded && location.world == world
     }
@@ -1168,7 +1166,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         shop.setSignText()
     }
 
-    override fun getPriceLimiter(): PriceLimiter = priceLimiter
+    override val priceLimiter: PriceLimiter
+        get() = simplePriceLimiter
 
     inner class ShopIterator : Iterator<Shop> {
         private val delegate = shops.values.asSequence()

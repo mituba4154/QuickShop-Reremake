@@ -54,7 +54,7 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         return item?.isValid == false
     }
 
-    override fun checkIsShopEntity(entity: Entity): Boolean {
+    override fun checkIsShopEntity(entity: Entity?): Boolean {
         Util.ensureThread(false)
         return entity is Item && checkIsGuardItemStack(entity.itemStack)
     }
@@ -184,7 +184,8 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         safeGuard(spawned)
     }
 
-    override fun getDisplay(): Entity? = item
+    override val display: Entity?
+        get() = item
 
     /**
      * Gets either the item spawn location of this item's chest, or the attached chest.
@@ -196,11 +197,11 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
     fun getDoubleShopDisplayLocations(thisItem: Boolean): Location? {
         Util.ensureThread(false)
         if (!shop.isRealDouble) return null
-        val base = if (thisItem) shop.location else shop.attachedShop.location
+        val base = if (thisItem) shop.location else shop.attachedShop?.location ?: return null
         return base.clone().add(0.5, 1.2, 0.5)
     }
 
-    override fun isSpawned(): Boolean {
+    override val isSpawned: Boolean get() {
         val display = item ?: return false
         // 左側のショップは隣のショップの表示を使う
         if (shop.isLeftShop) {

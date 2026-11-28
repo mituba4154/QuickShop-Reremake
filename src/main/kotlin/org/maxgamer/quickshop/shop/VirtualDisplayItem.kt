@@ -68,14 +68,15 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
     override fun fixDisplayNeedRegen() = Unit
     override fun removeDupe() = false
     override fun safeGuard(entity: Entity) = Unit
-    override fun getDisplay(): Entity? = null
+    override val display: Entity?
+        get() = null
 
     override fun respawn() {
         remove()
         spawn()
     }
 
-    override fun isSpawned(): Boolean {
+    override val isSpawned: Boolean get() {
         if (shop.isLeftShop) {
             val attached = shop.attachedShop as? ContainerShop
             return attached?.displayItem?.isSpawned == true

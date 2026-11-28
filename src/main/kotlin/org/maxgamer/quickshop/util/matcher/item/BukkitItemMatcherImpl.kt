@@ -29,20 +29,22 @@ import org.maxgamer.quickshop.api.shop.ItemMatcher
  *
  * @author Ghost_chu
  */
-class BukkitItemMatcherImpl(private val plugin: QuickShop) : ItemMatcher {
+class BukkitItemMatcherImpl(private val quickShop: QuickShop) : ItemMatcher {
     /**
      * Gets the ItemMatcher provider name
      *
      * @return Provider name
      */
-    override fun getName(): String = plugin.name
+    override val name: String
+        get() = quickShop.name
 
     /**
      * Gets the ItemMatcher provider plugin instance
      *
      * @return Provider Plugin instance
      */
-    override fun getPlugin(): Plugin = plugin
+    override val plugin: Plugin
+        get() = quickShop
 
     /**
      * Tests ItemStacks is matches
@@ -58,6 +60,6 @@ class BukkitItemMatcherImpl(private val plugin: QuickShop) : ItemMatcher {
         }
         val require = original.clone().apply { amount = 1 }
         val given = tester.clone().apply { amount = 1 }
-        return ShopItemIds.matches(plugin, require, given) || given.isSimilar(require)
+        return ShopItemIds.matches(quickShop, require, given) || given.isSimilar(require)
     }
 }

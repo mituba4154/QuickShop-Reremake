@@ -62,7 +62,7 @@ import org.maxgamer.quickshop.api.shop.ShopInfoStorage
 import org.maxgamer.quickshop.api.shop.ShopModerator
 import org.maxgamer.quickshop.api.shop.ShopType
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat
-import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.fromLegacyText
+import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.Companion.fromLegacyText
 import org.maxgamer.quickshop.economy.EconomyLock
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PlayerFinder
@@ -80,18 +80,25 @@ import java.util.logging.Level
  */
 open class ContainerShop : Shop {
     private val plugin: QuickShop
-    private val location: Location
+    final override val location: Location
     private val extra: YamlConfiguration
-    private val runtimeRandomUniqueId: UUID = UUID.randomUUID()
-    private var moderator: ShopModerator
-    private var price: Double
-    private var shopType: ShopType
+
+    /**
+     * WARNING: This UUID will changed after plugin reload, shop reload or server restart DO NOT USE
+     * IT TO STORE DATA!
+     */
+    override val runtimeRandomUniqueId: UUID = UUID.randomUUID()
+
+    // 以下の _ 付きフィールドは、副作用のある setter を通さずに読み書きするための実体
+    private var _moderator: ShopModerator
+    private var _price: Double
+    private var _shopType: ShopType
     private var unlimited: Boolean
     private var alwaysCountingContainer = false
-    private var item: ItemStack
-    private var currency: String?
+    private var _item: ItemStack
+    private var _currency: String?
     private var disableDisplay: Boolean
-    private var taxAccount: UUID?
+    private var _taxAccount: UUID?
 
     /**
      * Returns the display item associated with this shop.
@@ -113,8 +120,12 @@ open class ContainerShop : Shop {
     private var createBackup = false
     private var inventoryPreview: InventoryPreview? = null
 
+    /**
+     * Returns the attached shop object if any, otherwise null.
+     */
     @Volatile
-    private var attachedShop: ContainerShop? = null
+    final override var attachedShop: ContainerShop? = null
+        private set
 
     @Volatile
     private var displayItemChanged = false
@@ -130,14 +141,14 @@ open class ContainerShop : Shop {
         plugin = s.plugin
         location = s.location.clone()
         extra = s.extra
-        moderator = s.moderator.clone()
-        price = s.price
-        shopType = s.shopType
+        _moderator = s._moderator.clone()
+        _price = s._price
+        _shopType = s._shopType
         unlimited = s.unlimited
-        item = s.item.clone()
-        currency = s.currency
+        _item = s._item.clone()
+        _currency = s._currency
         disableDisplay = s.disableDisplay
-        taxAccount = s.taxAccount
+        _taxAccount = s._taxAccount
         alwaysCountingContainer = s.alwaysCountingContainer
         loaded = s.loaded
         deleted = s.deleted
@@ -177,25 +188,25 @@ open class ContainerShop : Shop {
         Util.ensureThread(false)
         this.plugin = plugin
         this.location = location
-        this.price = price
-        this.moderator = moderator
-        this.item = item.clone()
-        if (!plugin.isAllowStack) this.item.amount = 1
+        this._price = price
+        this._moderator = moderator
+        this._item = item.clone()
+        if (!plugin.isAllowStack) this._item.amount = 1
         if (item.hasItemMeta()) {
             val meta = item.itemMeta
             if (meta != null && meta.hasDisplayName() && meta.displayName.matches(Regex("\\{.*}"))) {
                 // https://hub.spigotmc.org/jira/browse/SPIGOT-5964
                 meta.setDisplayName(meta.displayName)
                 item.itemMeta = meta
-                this.item.itemMeta = meta
+                this._item.itemMeta = meta
             }
         }
-        this.shopType = type
+        this._shopType = type
         this.unlimited = unlimited
         this.extra = extra
-        this.currency = currency
+        this._currency = currency
         this.disableDisplay = disableDisplay
-        this.taxAccount = taxAccount
+        this._taxAccount = taxAccount
         initDisplayItem()
         dirty = false
         updateShopData()
@@ -206,7 +217,7 @@ open class ContainerShop : Shop {
         val section = getExtra(plugin)
         val legacyCurrency = section.getString("currency")
         if (legacyCurrency != null) {
-            currency = legacyCurrency
+            _currency = legacyCurrency
             section.set("currency", null)
             Util.debugLog("Shop $this currency data upgrade successful.")
         }
@@ -214,29 +225,30 @@ open class ContainerShop : Shop {
         update()
     }
 
-    override fun isDisableDisplay(): Boolean = disableDisplay
+    override var isDisableDisplay: Boolean
+        get() = disableDisplay
+        set(disabled) {
+            disableDisplay = disabled
+            setDirty()
+            update()
+            checkDisplay()
+        }
 
-    override fun setDisableDisplay(disabled: Boolean) {
-        disableDisplay = disabled
-        setDirty()
-        update()
-        checkDisplay()
-    }
+    override var taxAccount: UUID?
+        get() {
+            val uuid = _taxAccount ?: (plugin.shopManager as SimpleShopManager).cacheTaxAccount?.uniqueId
+            val event = ShopTaxAccountGettingEvent(this, uuid)
+            event.callEvent()
+            return event.taxAccount
+        }
+        set(taxAccount) {
+            _taxAccount = taxAccount
+            setDirty()
+            update()
+        }
 
-    override fun getTaxAccount(): UUID? {
-        val uuid = taxAccount ?: (plugin.shopManager as SimpleShopManager).cacheTaxAccount?.uniqueId
-        val event = ShopTaxAccountGettingEvent(this, uuid)
-        event.callEvent()
-        return event.taxAccount
-    }
-
-    override fun setTaxAccount(taxAccount: UUID?) {
-        this.taxAccount = taxAccount
-        setDirty()
-        update()
-    }
-
-    override fun getTaxAccountActual(): UUID? = taxAccount
+    override val taxAccountActual: UUID?
+        get() = _taxAccount
 
     private fun initDisplayItem() {
         Util.ensureThread(false)
@@ -388,7 +400,7 @@ open class ContainerShop : Shop {
             deleted = true
             if (loaded) onUnload()
             if (!memoryOnly) {
-                for (sign in getSigns()) sign.block.type = Material.AIR
+                for (sign in signs) sign.block.type = Material.AIR
             }
             plugin.shopManager.removeShop(this)
             if (!memoryOnly) {
@@ -410,10 +422,10 @@ open class ContainerShop : Shop {
             plugin.logger.warning("Cannot refund shop deletion at $location because the economy or fee is invalid.")
             return
         }
-        val currency = getCurrency()
-        val owner = getOwner()
+        val currency = this.currency
+        val owner = this.owner
         // イベントを発火するのでロックの外で解決する
-        val fundingAccount = if (plugin.config.getBoolean("shop.refund-from-tax-account-as-much-as-possible")) getTaxAccount() else null
+        val fundingAccount = if (plugin.config.getBoolean("shop.refund-from-tax-account-as-much-as-possible")) taxAccount else null
         // 残高確認から引き落とし・入金までを他の取引と直列化する
         val completed: Boolean? = EconomyLock.withLock({
             var fundingDebited = 0.0
@@ -497,24 +509,25 @@ open class ContainerShop : Shop {
     }
 
     override fun ownerName(forceUsername: Boolean): String {
-        var name = PlayerFinder.findNameByUUID(getOwner())
+        var name = PlayerFinder.findNameByUUID(owner)
         if (name.isNullOrEmpty()) name = plugin.text().of("unknown-owner").forLocale()
         if (!forceUsername && unlimited) name = plugin.text().of("admin-shop").forLocale()
-        val event = ShopOwnerNameGettingEvent(this, getOwner(), name)
+        val event = ShopOwnerNameGettingEvent(this, owner, name)
         event.callEvent()
         return event.name ?: name
     }
 
-    override fun isFreeShop(): Boolean = price == 0.0
+    override val isFreeShop: Boolean
+        get() = _price == 0.0
 
-    override fun isAlwaysCountingContainer(): Boolean = alwaysCountingContainer
-
-    override fun setAlwaysCountingContainer(value: Boolean) {
-        alwaysCountingContainer = value
-        getExtra(plugin).set("is-always-counting-container", value)
-        setDirty()
-        update()
-    }
+    override var isAlwaysCountingContainer: Boolean
+        get() = alwaysCountingContainer
+        set(value) {
+            alwaysCountingContainer = value
+            getExtra(plugin).set("is-always-counting-container", value)
+            setDirty()
+            update()
+        }
 
     override fun ownerName(): String = ownerName(false)
 
@@ -591,8 +604,8 @@ open class ContainerShop : Shop {
 
     fun inventoryAvailable(): Boolean = when {
         unlimited && !alwaysCountingContainer -> true
-        isSelling() -> getRemainingStock() > 0
-        isBuying() -> getRemainingSpace() > 0
+        isSelling -> remainingStock > 0
+        isBuying -> remainingSpace > 0
         else -> true
     }
 
@@ -612,13 +625,13 @@ open class ContainerShop : Shop {
         val noRemainingStringKey: String
         when (shopType) {
             ShopType.BUYING -> {
-                shopRemaining = getRemainingSpace()
-                tradingStringKey = if (isStackingShop()) "signs.stack-buying" else "signs.buying"
+                shopRemaining = remainingSpace
+                tradingStringKey = if (isStackingShop) "signs.stack-buying" else "signs.buying"
                 noRemainingStringKey = "signs.out-of-space"
             }
             ShopType.SELLING -> {
-                shopRemaining = getRemainingStock()
-                tradingStringKey = if (isStackingShop()) "signs.stack-selling" else "signs.selling"
+                shopRemaining = remainingStock
+                tradingStringKey = if (isStackingShop) "signs.stack-selling" else "signs.selling"
                 noRemainingStringKey = "signs.out-of-stock"
             }
             else -> {
@@ -650,7 +663,7 @@ open class ContainerShop : Shop {
 
         // 4 行目
         val formattedPrice = plugin.shopManager.format(price, this)
-        val line4 = if (isStackingShop()) {
+        val line4 = if (isStackingShop) {
             text.of("signs.stack-price", formattedPrice, item.amount.toString(), Util.getItemStackName(item)).forLocale()
         } else {
             text.of("signs.price", formattedPrice).forLocale()
@@ -669,7 +682,7 @@ open class ContainerShop : Shop {
         val serializer = GsonComponentSerializer.gson()
         val dyeColor = Util.getDyeColor()
         val glowing = plugin.config.getBoolean("shop.sign-glowing")
-        for (sign in getSigns()) {
+        for (sign in signs) {
             val front = sign.getSide(Side.FRONT)
             for (i in 0 until minOf(lines.size, 4)) {
                 front.line(i, serializer.deserialize(ComponentSerializer.toString(*lines[i].components)))
@@ -705,7 +718,7 @@ open class ContainerShop : Shop {
             plugin.databaseHelper.updateShop(
                 SimpleShopModerator.serialize(moderator), item, if (unlimited) 1 else 0, shopType.toID(), price,
                 location.blockX, location.blockY, location.blockZ, location.world.name,
-                saveExtraToYaml(), currency, disableDisplay, taxAccount?.toString()
+                saveExtraToYaml(), currency, disableDisplay, _taxAccount?.toString()
             )
             dirty = false
         } catch (exception: Exception) {
@@ -724,24 +737,25 @@ open class ContainerShop : Shop {
     /**
      * @return The durability of the item
      */
-    override fun getDurability(): Short = (item.itemMeta as Damageable).damage.toShort()
+    override val durability: Short
+        get() = (_item.itemMeta as Damageable).damage.toShort()
 
     /**
      * @return Returns a dummy itemstack of the item this shop is selling.
      */
-    override fun getItem(): ItemStack = item
-
-    override fun setItem(item: ItemStack) {
-        Util.ensureThread(false)
-        if (Util.fireCancellableEvent(ShopItemChangeEvent(this, this.item, item))) {
-            Util.debugLog("A plugin cancelled the item change event.")
-            return
+    override var item: ItemStack
+        get() = _item
+        set(item) {
+            Util.ensureThread(false)
+            if (Util.fireCancellableEvent(ShopItemChangeEvent(this, _item, item))) {
+                Util.debugLog("A plugin cancelled the item change event.")
+                return
+            }
+            _item = item
+            notifyDisplayItemChange()
+            update()
+            refresh()
         }
-        this.item = item
-        notifyDisplayItemChange()
-        update()
-        refresh()
-    }
 
     override fun refresh() {
         Util.ensureThread(false)
@@ -781,133 +795,119 @@ open class ContainerShop : Shop {
         // 価格制限に合わない価格は補正する
         val priceRestriction = plugin.shopManager.priceLimiter.check(item, price)
         if (priceRestriction.status != PriceLimiterStatus.PASS && price != priceRestriction.priceShouldBe) {
-            price = priceRestriction.priceShouldBe
+            _price = priceRestriction.priceShouldBe
             update()
         }
         checkDisplay()
     }
 
-    /**
-     * @return The location of the shops chest
-     */
-    override fun getLocation(): Location = location
-
-    override fun getModerator(): ShopModerator = moderator
-
-    override fun setModerator(shopModerator: ShopModerator) {
-        Util.ensureThread(false)
-        setDirty()
-        moderator = shopModerator
-        update()
-        plugin.server.pluginManager.callEvent(ShopModeratorChangedEvent(this, moderator))
-    }
-
-    /**
-     * @return The name of the player who owns the shop.
-     */
-    override fun getOwner(): UUID = moderator.owner
-
-    /**
-     * Changes the owner of this shop to the given player.
-     *
-     * @param owner the new owner
-     */
-    override fun setOwner(owner: UUID) {
-        Util.ensureThread(false)
-        moderator.owner = owner
-        setSignText()
-        update()
-        plugin.server.pluginManager.callEvent(ShopModeratorChangedEvent(this, moderator))
-    }
-
-    /**
-     * @return The price per item this shop is selling
-     */
-    override fun getPrice(): Double = price
-
-    /**
-     * Sets the price of the shop.
-     *
-     * @param price The new price of the shop.
-     */
-    override fun setPrice(price: Double) {
-        Util.ensureThread(false)
-        require(price.isFinite() && price >= 0) { "Shop price must be finite and non-negative" }
-        if (Util.fireCancellableEvent(ShopPriceChangeEvent(this, this.price, price))) {
-            Util.debugLog("A plugin cancelled the price change event.")
-            return
+    override var moderator: ShopModerator
+        get() = _moderator
+        set(shopModerator) {
+            Util.ensureThread(false)
+            setDirty()
+            _moderator = shopModerator
+            update()
+            plugin.server.pluginManager.callEvent(ShopModeratorChangedEvent(this, _moderator))
         }
-        setDirty()
-        this.price = price
-        setSignText()
-        update()
-    }
+
+    /**
+     * The owner of the shop. Setting it changes the owner of this shop to the given player.
+     */
+    override var owner: UUID
+        get() = _moderator.owner
+        set(owner) {
+            Util.ensureThread(false)
+            _moderator.owner = owner
+            setSignText()
+            update()
+            plugin.server.pluginManager.callEvent(ShopModeratorChangedEvent(this, _moderator))
+        }
+
+    /**
+     * The price per item this shop is selling. Setting it sets the price of the shop.
+     */
+    override var price: Double
+        get() = _price
+        set(price) {
+            Util.ensureThread(false)
+            require(price.isFinite() && price >= 0) { "Shop price must be finite and non-negative" }
+            if (Util.fireCancellableEvent(ShopPriceChangeEvent(this, _price, price))) {
+                Util.debugLog("A plugin cancelled the price change event.")
+                return
+            }
+            setDirty()
+            _price = price
+            setSignText()
+            update()
+        }
 
     /**
      * Returns the number of free spots in the chest for the particular item.
      *
      * @return remaining space
      */
-    override fun getRemainingSpace(): Int {
-        Util.ensureThread(false)
-        if (unlimited && !alwaysCountingContainer) return -1
-        val space = Util.countSpace(inventory, this)
-        ShopInventoryCalculateEvent(this, space, -1).callEvent()
-        return space
-    }
+    override val remainingSpace: Int
+        get() {
+            Util.ensureThread(false)
+            if (unlimited && !alwaysCountingContainer) return -1
+            val space = Util.countSpace(inventory, this)
+            ShopInventoryCalculateEvent(this, space, -1).callEvent()
+            return space
+        }
 
     /**
      * Returns the number of items this shop has in stock.
      *
      * @return The number of items available for purchase.
      */
-    override fun getRemainingStock(): Int {
-        Util.ensureThread(false)
-        if (unlimited && !alwaysCountingContainer) return -1
-        val stock = Util.countItems(inventory, this)
-        ShopInventoryCalculateEvent(this, -1, stock).callEvent()
-        return stock
-    }
-
-    override fun getShopType(): ShopType = shopType
+    override val remainingStock: Int
+        get() {
+            Util.ensureThread(false)
+            if (unlimited && !alwaysCountingContainer) return -1
+            val stock = Util.countItems(inventory, this)
+            ShopInventoryCalculateEvent(this, -1, stock).callEvent()
+            return stock
+        }
 
     /**
-     * Changes a shop type to Buying or Selling. Also updates the signs nearby.
-     *
-     * @param newShopType The new type (ShopType.BUYING or ShopType.SELLING)
+     * The shop type. Setting it changes a shop type to Buying or Selling and updates the signs nearby.
      */
-    override fun setShopType(newShopType: ShopType) {
-        Util.ensureThread(false)
-        if (shopType == newShopType) return
-        setDirty()
-        if (Util.fireCancellableEvent(ShopTypeChangeEvent(this, shopType, newShopType))) {
-            Util.debugLog("Some addon cancelled shop type changes, target shop: $this")
-            return
+    override var shopType: ShopType
+        get() = _shopType
+        set(newShopType) {
+            Util.ensureThread(false)
+            if (_shopType == newShopType) return
+            setDirty()
+            if (Util.fireCancellableEvent(ShopTypeChangeEvent(this, _shopType, newShopType))) {
+                Util.debugLog("Some addon cancelled shop type changes, target shop: $this")
+                return
+            }
+            _shopType = newShopType
+            setSignText()
+            update()
         }
-        shopType = newShopType
-        setSignText()
-        update()
-    }
 
     /**
      * Returns a list of signs that are attached to this shop (QuickShop and blank signs only)
      *
      * @return a list of signs that are attached to this shop (QuickShop and blank signs only)
      */
-    override fun getSigns(): List<Sign> {
-        Util.ensureThread(false)
-        if (location.world == null) return emptyList()
-        val block = location.block
-        val signs = ArrayList<Sign>(4)
-        for (face in SIGN_FACES) {
-            val sign = block.getRelative(face).getState(false) as? Sign ?: continue
-            if (isShopSign(sign)) {
-                claimShopSign(sign)
-                signs += sign
+    override val signs: List<Sign>
+        get() {
+            Util.ensureThread(false)
+            if (location.world == null) return emptyList()
+            val block = location.block
+            val signs = ArrayList<Sign>(4)
+            for (face in SIGN_FACES) {
+                val sign = block.getRelative(face).getState(false) as? Sign ?: continue
+                if (isShopSign(sign)) {
+                    claimShopSign(sign)
+                    signs += sign
+                }
             }
+            return signs
         }
-        return signs
-    }
 
     private fun saveToShopSignStorage(): ShopSignStorage =
         ShopSignStorage(location.world.name, location.blockX, location.blockY, location.blockZ)
@@ -920,46 +920,53 @@ open class ContainerShop : Shop {
      * @return The list of players who can manage the shop.
      */
     // 外部からは addStaff 等で変更させるため複製を返す
-    override fun getStaffs(): List<UUID> = ArrayList(moderator.staffs)
+    override val staffs: List<UUID>
+        get() = ArrayList(_moderator.staffs)
 
-    override fun isBuying(): Boolean = shopType == ShopType.BUYING
+    override val isBuying: Boolean
+        get() = _shopType == ShopType.BUYING
 
-    override fun isLoaded(): Boolean = loaded
+    override val isLoaded: Boolean
+        get() = loaded
 
-    override fun isSelling(): Boolean = shopType == ShopType.SELLING
+    override val isSelling: Boolean
+        get() = _shopType == ShopType.SELLING
 
-    override fun isUnlimited(): Boolean = unlimited
-
-    override fun setUnlimited(unlimited: Boolean) {
-        Util.ensureThread(false)
-        this.unlimited = unlimited
-        setSignText()
-        update()
-    }
+    override var isUnlimited: Boolean
+        get() = unlimited
+        set(unlimited) {
+            Util.ensureThread(false)
+            this.unlimited = unlimited
+            setSignText()
+            update()
+        }
 
     /**
      * Check shop is or not still Valid.
      *
      * @return isValid
      */
-    override fun isValid(): Boolean {
-        Util.ensureThread(false)
-        return !deleted && Util.canBeShop(location.block)
-    }
+    override val isValid: Boolean
+        get() {
+            Util.ensureThread(false)
+            return !deleted && Util.canBeShop(location.block)
+        }
 
-    override fun isDeleted(): Boolean = deleted
+    override val isDeleted: Boolean
+        get() = deleted
 
-    override fun getDisplay(): AbstractDisplayItem? = displayItem
+    override val display: AbstractDisplayItem?
+        get() = displayItem
 
     override fun setDirty() {
         dirty = true
     }
 
-    override fun isDirty(): Boolean = dirty
-
-    override fun setDirty(isDirty: Boolean) {
-        dirty = isDirty
-    }
+    override var isDirty: Boolean
+        get() = dirty
+        set(isDirty) {
+            dirty = isDirty
+        }
 
     /**
      * Returns a clone of this shop. References to the same display item, itemstack, location and
@@ -972,7 +979,7 @@ open class ContainerShop : Shop {
 
     override fun toString(): String =
         "Shop ${location.world?.name ?: "unloaded world"}(${location.blockX}, ${location.blockY}, ${location.blockZ})" +
-            " Owner: ${ownerName(false)} - ${getOwner()}, Unlimited: $unlimited Price: $price"
+            " Owner: ${ownerName(false)} - $owner, Unlimited: $unlimited Price: $_price"
 
     /**
      * The enchantments the shop has on its items.
@@ -994,7 +1001,7 @@ open class ContainerShop : Shop {
             val openInvPlugin = plugin.openInvPlugin
             if (state.type == Material.ENDER_CHEST && openInvPlugin != null) {
                 try {
-                    val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(getOwner())
+                    val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
                     val openInv = openInvPlugin as IOpenInv
                     val player = openInv.loadPlayer(offlinePlayer)
                     if (player != null) {
@@ -1034,7 +1041,7 @@ open class ContainerShop : Shop {
             Util.ensureThread(false)
             val attached = attachedShop ?: return false
             // 同じ商品で売りと買いが分かれている場合だけダブルショップ
-            return attached.matches(item) && shopType != attached.getShopType()
+            return attached.matches(_item) && _shopType != attached.shopType
         }
 
     /**
@@ -1088,14 +1095,14 @@ open class ContainerShop : Shop {
      *
      * @return If the chest is a real double chest, as in it is a double and it has the same item.
      */
-    override fun isRealDouble(): Boolean {
-        Util.ensureThread(false)
-        return attachedShop?.matches(item) == true
-    }
+    override val isRealDouble: Boolean
+        get() {
+            Util.ensureThread(false)
+            return attachedShop?.matches(_item) == true
+        }
 
-    override fun isLeftShop(): Boolean = leftShop
-
-    override fun getAttachedShop(): ContainerShop? = attachedShop
+    override val isLeftShop: Boolean
+        get() = leftShop
 
     /**
      * Different with isDoubleShop, this method only check the shop is created on the double chest.
@@ -1152,33 +1159,19 @@ open class ContainerShop : Shop {
      *
      * @return The shop stacking status
      */
-    override fun isStackingShop(): Boolean = item.amount > 1
+    override val isStackingShop: Boolean
+        get() = _item.amount > 1
 
     /**
-     * WARNING: This UUID will changed after plugin reload, shop reload or server restart DO NOT USE
-     * IT TO STORE DATA!
-     *
-     * @return Random UUID
+     * The currency that shop use; null to use default currency
      */
-    override fun getRuntimeRandomUniqueId(): UUID = runtimeRandomUniqueId
-
-    /**
-     * Gets the currency that shop use
-     *
-     * @return The currency name
-     */
-    override fun getCurrency(): String? = currency
-
-    /**
-     * Sets the currency that shop use
-     *
-     * @param currency The currency name; null to use default currency
-     */
-    override fun setCurrency(currency: String?) {
-        this.currency = currency
-        setDirty()
-        update()
-    }
+    override var currency: String?
+        get() = _currency
+        set(currency) {
+            _currency = currency
+            setDirty()
+            update()
+        }
 
     @Suppress("DEPRECATION")
     override fun openPreview(player: Player) {
@@ -1189,7 +1182,7 @@ open class ContainerShop : Shop {
     override fun saveToInfoStorage(): ShopInfoStorage = ShopInfoStorage(
         location.world.name, BlockPosition.of(location), SimpleShopModerator.serialize(moderator), price,
         Util.serialize(item), if (unlimited) 1 else 0, shopType.toID(), saveExtraToYaml(), currency,
-        disableDisplay, getTaxAccount()
+        disableDisplay, taxAccount
     )
 
     private companion object {
