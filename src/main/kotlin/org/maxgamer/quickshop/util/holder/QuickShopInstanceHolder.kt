@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is QuickShopInstanceHolder.java
+ * This file is a part of project QuickShop, the name is QuickShopInstanceHolder.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,14 +17,8 @@
  *
  */
 
-package org.maxgamer.quickshop.util.holder;
+package org.maxgamer.quickshop.util.holder
 
-import org.maxgamer.quickshop.QuickShop;
+import org.maxgamer.quickshop.QuickShop
 
-public class QuickShopInstanceHolder {
-    protected final QuickShop plugin;
-
-    public QuickShopInstanceHolder(QuickShop plugin) {
-        this.plugin = plugin;
-    }
-}
+open class QuickShopInstanceHolder(@JvmField protected val plugin: QuickShop)

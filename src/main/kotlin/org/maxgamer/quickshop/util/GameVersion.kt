@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is GameVersion.java
+ * This file is a part of project QuickShop, the name is GameVersion.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,20 +17,28 @@
  *
  */
 
-package org.maxgamer.quickshop.util;
-
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import org.jetbrains.annotations.NotNull;
+package org.maxgamer.quickshop.util
 
 /**
  * Utilities to help QuickShop quickly check server supported features
  *
  * @author Ghost_chu and sandtechnology
  */
-@AllArgsConstructor
-@Getter
-public enum GameVersion {
+@Suppress("EnumEntryName")
+enum class GameVersion(
+    /** CoreSupports - Check does QuickShop most features supports this server version */
+    val isCoreSupports: Boolean,
+    /** EndOfLife - It will disable update checker or some else checks */
+    val isEndOfLife: Boolean,
+    /** VirtualDisplaySupports - Check does QuickShop VirtualDisplayItem feature this server version */
+    val isVirtualDisplaySupports: Boolean,
+    /** NewNmsName - Use 1.17+ nms class name mapping */
+    val isNewNmsName: Boolean,
+    /** Sign Glowing Support */
+    val isSignGlowingSupport: Boolean,
+    /** Sign Text Dye Support */
+    val isSignTextDyeSupport: Boolean
+) {
     v1_5_R1(false, true, false, false, false, false),
     v1_5_R2(false, true, false, false, false, false),
     v1_5_R3(false, true, false, false, false, false),
@@ -70,51 +78,15 @@ public enum GameVersion {
     v1_20_R2(true, false, true, true, true, true),
 
     UNKNOWN(true, false, false, true, true, true);
-    /**
-     * CoreSupports - Check does QuickShop most features supports this server version
-     */
-    private final boolean coreSupports;
 
-    /**
-     * EndOfLife - It will disable update checker or some else checks
-     */
-    private final boolean endOfLife;
-
-    /**
-     * VirtualDisplaySupports - Check does QuickShop VirtualDisplayItem feature this server version
-     */
-    private final boolean virtualDisplaySupports;
-
-    /**
-     * NewNmsName - Use 1.17+ nms class name mapping
-     */
-    private final boolean newNmsName;
-
-    /**
-     * Sign Glowing Support
-     */
-    private final boolean signGlowingSupport;
-
-    /**
-     * Sign Glowing Support
-     */
-    private final boolean signTextDyeSupport;
-
-
-    /**
-     * Matches the version that QuickShop supports or not
-     *
-     * @param nmsVersion The Minecraft NMS version
-     * @return The object contains supports details for GameVersion
-     */
-    @NotNull
-    public static GameVersion get(@NotNull String nmsVersion) {
-        for (GameVersion version : GameVersion.values()) {
-            if (version.name().equals(nmsVersion)) {
-                return version;
-            }
-        }
-        return UNKNOWN;
+    companion object {
+        /**
+         * Matches the version that QuickShop supports or not
+         *
+         * @param nmsVersion The Minecraft NMS version
+         * @return The object contains supports details for GameVersion
+         */
+        @JvmStatic
+        fun get(nmsVersion: String): GameVersion = entries.firstOrNull { it.name == nmsVersion } ?: UNKNOWN
     }
-
 }

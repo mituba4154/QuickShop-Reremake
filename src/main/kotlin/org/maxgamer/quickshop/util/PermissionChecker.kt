@@ -1,0 +1,191 @@
+/*
+ * This file is a part of project QuickShop, the name is PermissionChecker.kt
+ *  Copyright (C) PotatoCraft Studio and contributors
+ *
+ *  This program is free software: you can redistribute it and/or modify it
+ *  under the terms of the GNU General Public License as published by the
+ *  Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful, but WITHOUT
+ *  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ *  FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ *  for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+package org.maxgamer.quickshop.util
+
+import com.griefcraft.lwc.LWCPlugin
+import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.block.Block
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
+import org.bukkit.event.block.BlockBreakEvent
+import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.api.event.ProtectionCheckStatus
+import org.maxgamer.quickshop.api.event.ShopProtectionCheckEvent
+import org.maxgamer.quickshop.api.eventmanager.QuickEventManager
+import org.maxgamer.quickshop.eventmanager.BukkitEventManager
+import org.maxgamer.quickshop.eventmanager.QSEventManager
+import org.maxgamer.quickshop.util.holder.Result as CheckResult
+import org.maxgamer.quickshop.util.reload.ReloadResult
+import org.maxgamer.quickshop.util.reload.ReloadStatus
+import org.maxgamer.quickshop.util.reload.Reloadable
+import org.primesoft.blockshub.BlocksHubBukkit
+
+/**
+ * A helper to resolve issue around other plugins with BlockBreakEvent
+ *
+ * @author Ghost_chu and sandtechnology
+ */
+class PermissionChecker(private val plugin: QuickShop) : Reloadable {
+    private var usePermissionChecker = false
+
+    private lateinit var eventManager: QuickEventManager
+
+    init {
+        plugin.reloadManager.register(this)
+        init()
+    }
+
+    private fun init() {
+        usePermissionChecker = plugin.config.getBoolean("shop.protection-checking")
+        val listenerBlacklist = plugin.config.getStringList("shop.protection-checking-blacklist")
+        listenerBlacklist.removeIf { it.equals("ignored_listener", ignoreCase = true) } // Remove default demo rule
+        eventManager = if (listenerBlacklist.isEmpty()) {
+            BukkitEventManager()
+        } else {
+            plugin.logger.info("Loaded " + listenerBlacklist.size + " rules for listener blacklist.")
+            QSEventManager(plugin)
+        }
+        plugin.logger.info("EventManager selected: " + eventManager.javaClass.simpleName)
+    }
+
+    /**
+     * Check player can build in target location
+     *
+     * @param player   Target player
+     * @param location Target location
+     * @return Result represent if you can build there
+     */
+    fun canBuild(player: Player, location: Location): CheckResult = canBuild(player, location.block)
+
+    /**
+     * Check player can build in target block
+     *
+     * @param player Target player
+     * @param block  Target block
+     * @return Result represent if you can build there
+     */
+    fun canBuild(player: Player, block: Block): CheckResult {
+        if (block.world.name in plugin.config.getStringList("shop.protection-checking-blacklist")) {
+            Util.debugLog("Skipping protection checking in world " + block.world.name + " causing it in blacklist.")
+            return CheckResult.SUCCESS
+        }
+
+        val lwcPlugin = plugin.lwcPlugin
+        if (lwcPlugin != null) {
+            val protection = (lwcPlugin as LWCPlugin).lwc?.findProtection(block.location)
+            if (protection != null && !protection.isOwner(player)) {
+                Util.debugLog("LWC reporting player no permission to access this block.")
+                return CheckResult("LWC")
+            }
+        }
+
+        val blocksHubPlugin = plugin.blocksHubPlugin
+        if (blocksHubPlugin != null) {
+            val api = (blocksHubPlugin as BlocksHubBukkit).api
+            val bhCanBuild = api.hasAccess(player.uniqueId, api.getWorld(block.world.name), block.x.toDouble(), block.y.toDouble(), block.z.toDouble())
+            if (plugin.config.getBoolean("plugin.BlockHub.only")) {
+                Util.debugLog("BlocksHub only mode response: $bhCanBuild")
+                return CheckResult("BlocksHub")
+            }
+            if (!bhCanBuild) {
+                Util.debugLog("BlocksHub reporting player no permission to access this region.")
+                return CheckResult("BlocksHub")
+            }
+        }
+        if (!usePermissionChecker) {
+            return CheckResult.SUCCESS
+        }
+        val isCanBuild = CheckResult()
+        val beMainHand = FakeBlockBreakEvent(block, player, isCanBuild)
+        // Call for event for protection check start
+        eventManager.callEvent(ShopProtectionCheckEvent(block.location, player, ProtectionCheckStatus.BEGIN, beMainHand))
+        beMainHand.isDropItems = false
+        beMainHand.expToDrop = 0
+
+        //register a listener to cancel test event
+        val listener = object : Listener {
+            @EventHandler(priority = EventPriority.HIGHEST)
+            fun onTestEvent(event: BlockBreakEvent) {
+                if (event != beMainHand) {
+                    return
+                }
+                // Call for event for protection check end
+                eventManager.callEvent(ShopProtectionCheckEvent(block.location, player, ProtectionCheckStatus.END, beMainHand))
+                if (!event.isCancelled) {
+                    //Ensure this test will no be logged by some plugin
+                    beMainHand.isCancelled = true
+                    isCanBuild.setResult(true)
+                }
+                HandlerList.unregisterAll(this)
+            }
+        }
+        Bukkit.getPluginManager().registerEvents(listener, plugin)
+        val compatibilityManager = plugin.compatibilityManager
+        compatibilityManager.toggleProtectionListeners(false, player)
+        try {
+            eventManager.callEvent(beMainHand)
+        } finally {
+            // 例外で検査用イベントが届かなかった場合もリスナーを残さず、保護リスナーを元に戻す
+            compatibilityManager.toggleProtectionListeners(true, player)
+            HandlerList.unregisterAll(listener)
+        }
+        return isCanBuild
+    }
+
+    open class FakeBlockBreakEvent(theBlock: Block, player: Player, private val isCanBuild: CheckResult) : BlockBreakEvent(theBlock, player) {
+        override fun setCancelled(cancel: Boolean) {
+            //tracking cancel plugin
+            if (cancel && !isCancelled) {
+                Util.debugLog("An plugin blocked the protection checking event! See this stacktrace:")
+                val stackTrace = Thread.currentThread().stackTrace
+                for (element in stackTrace) {
+                    Util.debugLog(element.className + "." + element.methodName + "(" + element.lineNumber + ")")
+                }
+                isCanBuild.message = stackTrace[2].className
+                val listeners = BlockBreakEvent.getHandlerList().registeredListeners
+                outer@ for (element in stackTrace) {
+                    for (listener in listeners) {
+                        if (listener.listener.javaClass.name == element.className) {
+                            isCanBuild.setResult(false)
+                            isCanBuild.message = listener.plugin.name
+                            isCanBuild.listener = listener.listener.javaClass.name
+                            break@outer
+                        }
+                    }
+                }
+            }
+            super.setCancelled(cancel)
+        }
+    }
+
+    /**
+     * Callback for reloading
+     *
+     * @return Reloading success
+     */
+    override fun reloadModule(): ReloadResult {
+        init()
+        return ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
+    }
+}

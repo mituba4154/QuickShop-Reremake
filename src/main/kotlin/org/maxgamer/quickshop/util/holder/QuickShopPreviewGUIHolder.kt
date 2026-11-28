@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is QuickShopPreviewGUIHolder.java
+ * This file is a part of project QuickShop, the name is QuickShopPreviewGUIHolder.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,17 +17,18 @@
  *
  */
 
-package org.maxgamer.quickshop.util.holder;
+package org.maxgamer.quickshop.util.holder
 
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.jetbrains.annotations.NotNull;
+import org.bukkit.Bukkit
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryHolder
 
-public class QuickShopPreviewGUIHolder implements InventoryHolder {
-    @Override
-    public @NotNull Inventory getInventory() {
-        return null;
-    }
+/**
+ * プレビュー GUI の目印となる holder。
+ * Java 版は getInventory() で null を返していたが、API の契約（非 null）に合わせて空のインベントリを返す。
+ */
+class QuickShopPreviewGUIHolder : InventoryHolder {
+    private val placeholder: Inventory by lazy { Bukkit.createInventory(this, 9) }
 
-
+    override fun getInventory(): Inventory = placeholder
 }

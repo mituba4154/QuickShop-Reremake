@@ -188,8 +188,8 @@ object NegiShopInventory {
         val document = UiDocument.builder(controlDocument, legacyText.deserialize(title))
         val byId = mutableMapOf<UiElementId, ControlPanelOption>()
         for ((index, option) in options.withIndex()) {
-            val label = legacyText.deserialize(option.label())
-            val command = option.command()
+            val label = legacyText.deserialize(option.label)
+            val command = option.command
             if (command == null) {
                 document.addBody(UiTextBlock.of(label))
                 continue
@@ -197,17 +197,17 @@ object NegiShopInventory {
             val id = UiElementId.of("option-$index")
             byId[id] = option
             document.addAction(UiActionElement.builder(id, label)
-                .tooltip(legacyText.deserialize(option.tooltip())).build())
+                .tooltip(legacyText.deserialize(option.tooltip.orEmpty())).build())
         }
-        if (byId.values.any { it.requiresInput() }) {
+        if (byId.values.any { it.requiresInput }) {
             document.addInput(UiTextInput(argumentField, text(plugin, player, "inventory-ui.argument"),
                 "", 120, true, null))
         }
         val location = shop.location.clone()
         open(plugin, player, document.build(), Runnable {}) { interaction ->
             val option = byId[interaction.elementId()] ?: return@open null
-            val argument = if (option.requiresInput()) interaction.input(argumentField).orElse("").trim() else ""
-            if (option.requiresInput() && (argument.isEmpty() || argument.length > 120 || argument.any { it.isISOControl() })) {
+            val argument = if (option.requiresInput) interaction.input(argumentField).orElse("").trim() else ""
+            if (option.requiresInput && (argument.isEmpty() || argument.length > 120 || argument.any { it.isISOControl() })) {
                 reportInvalid(plugin, player, "inventory-ui.argument-required")
                 return@open null
             }
@@ -220,11 +220,11 @@ object NegiShopInventory {
                     plugin.text().of(player, "shop-has-changed").send()
                     return@Runnable
                 }
-                if (option.requiresInput() && targetShop(plugin, player) !== shop) {
+                if (option.requiresInput && targetShop(plugin, player) !== shop) {
                     plugin.text().of(player, "not-looking-at-shop").send()
                     return@Runnable
                 }
-                val command = option.command().removePrefix("/qs ").trim()
+                val command = option.command.orEmpty().removePrefix("/qs ").trim()
                 player.performCommand("quickshop:qs " + if (argument.isEmpty()) command else "$command $argument")
             }
         }

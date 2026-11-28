@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is Timer.java
+ * This file is a part of project QuickShop, the name is Timer.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,39 +17,36 @@
  *
  */
 
-package org.maxgamer.quickshop.util;
+package org.maxgamer.quickshop.util
 
-import lombok.EqualsAndHashCode;
-import lombok.ToString;
-
+import java.util.Objects
 
 /**
  * Simple Timer for QuickShop to calc time passed (timestamp based)
  *
  * @author Ghost_chu
  */
-@EqualsAndHashCode
-@ToString
-public class Timer {
-    private long startTime;
-    @EqualsAndHashCode.Exclude
-    private long passedTime;
-    private boolean isPaused = false;
+class Timer {
+    private var startTime: Long = 0
+
+    /** 一時停止時点までの経過時間 */
+    private var pausedTime: Long = 0
+
+    private var isPaused = false
 
     /**
      * Create a empty timer, use setTimer to start
      */
-    public Timer() {
-    }
+    constructor()
 
     /**
      * Create a empty timer, auto start if autoStart is true
      *
      * @param autoStart Auto set the timer
      */
-    public Timer(boolean autoStart) {
+    constructor(autoStart: Boolean) {
         if (autoStart) {
-            start();
+            start()
         }
     }
 
@@ -58,19 +55,25 @@ public class Timer {
      *
      * @param startTime New startTime
      */
-    public Timer(long startTime) {
-        this.startTime = startTime;
+    constructor(startTime: Long) {
+        this.startTime = startTime
     }
+
+    /**
+     * Return how long time running when timer set. THIS NOT WILL DESTORY AND STOP THE TIMER
+     */
+    val passedTime: Long
+        get() = if (isPaused) pausedTime else System.currentTimeMillis() - startTime
 
     /**
      * Return how long time running when timer set and destory the timer.
      *
      * @return time
      */
-    public long stopAndGetTimePassed() {
-        long time = getPassedTime();
-        startTime = 0;
-        return time;
+    fun stopAndGetTimePassed(): Long {
+        val time = passedTime
+        startTime = 0
+        return time
     }
 
     /**
@@ -79,48 +82,40 @@ public class Timer {
      * @param atTime The specified time
      * @return time
      */
-    public long getPassedTimeOffsetFrom(long atTime) {
-        return (atTime - startTime) + passedTime;
-    }
+    fun getPassedTimeOffsetFrom(atTime: Long): Long = (atTime - startTime) + pausedTime
 
     /**
      * Start the timer. Time Unit: ms
      */
-    public void start() {
-        this.startTime = System.currentTimeMillis();
-        isPaused = false;
+    fun start() {
+        startTime = System.currentTimeMillis()
+        isPaused = false
     }
 
     /**
      * Pause the timer. Time Unit: ms
      */
-    public void pause() {
-        this.passedTime = getPassedTime();
-        isPaused = true;
+    fun pause() {
+        pausedTime = passedTime
+        isPaused = true
     }
 
     /**
      * Resume the timer. Time Unit: ms
      */
-    public void resume() {
+    fun resume() {
         if (isPaused) {
-            this.startTime = System.currentTimeMillis() - passedTime;
-            passedTime = 0;
-            isPaused = false;
+            startTime = System.currentTimeMillis() - pausedTime
+            pausedTime = 0
+            isPaused = false
         }
     }
 
-    /**
-     * Return how long time running when timer set. THIS NOT WILL DESTORY AND STOP THE TIMER
-     *
-     * @return time
-     */
-    public long getPassedTime() {
-        if (isPaused) {
-            return passedTime;
-        } else {
-            return System.currentTimeMillis() - startTime;
-        }
-    }
+    // 経過時間は等価性に含めない（Lombok 版と同じ）
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is Timer && startTime == other.startTime && isPaused == other.isPaused)
 
+    override fun hashCode(): Int = Objects.hash(startTime, isPaused)
+
+    override fun toString(): String = "Timer(startTime=$startTime, passedTime=$passedTime, isPaused=$isPaused)"
 }

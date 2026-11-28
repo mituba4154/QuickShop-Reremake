@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is WarningSender.java
+ * This file is a part of project QuickShop, the name is WarningSender.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,36 +17,20 @@
  *
  */
 
-package org.maxgamer.quickshop.util;
+package org.maxgamer.quickshop.util
 
-import lombok.EqualsAndHashCode;
-import lombok.ToString;
-import org.jetbrains.annotations.NotNull;
-import org.maxgamer.quickshop.QuickShop;
+import org.maxgamer.quickshop.QuickShop
+import java.util.Objects
 
 /**
  * WarningSender to prevent send too many warnings to CommandSender in short time.
  *
+ * @param plugin   Main class
+ * @param cooldown Time unit: ms
  * @author Ghost_chu
  */
-@EqualsAndHashCode
-@ToString
-public class WarningSender {
-    private final long cooldown;
-    @ToString.Exclude
-    private final QuickShop plugin;
-    private long lastSend = 0;
-
-    /**
-     * Create a warning sender
-     *
-     * @param plugin   Main class
-     * @param cooldown Time unit: ms
-     */
-    public WarningSender(@NotNull QuickShop plugin, long cooldown) {
-        this.plugin = plugin;
-        this.cooldown = cooldown;
-    }
+class WarningSender(private val plugin: QuickShop, private val cooldown: Long) {
+    private var lastSend: Long = 0
 
     /**
      * Send warning a warning
@@ -54,13 +38,20 @@ public class WarningSender {
      * @param text The text you want send/
      * @return Success sent, if it is in a cool-down, it will return false
      */
-    public synchronized boolean sendWarn(String text) {
+    @Synchronized
+    fun sendWarn(text: String?): Boolean {
         if (System.currentTimeMillis() - lastSend > cooldown) {
-            plugin.getLogger().warning(text);
-            this.lastSend = System.currentTimeMillis();
-            return true;
+            plugin.logger.warning(text)
+            lastSend = System.currentTimeMillis()
+            return true
         }
-        return false;
+        return false
     }
 
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is WarningSender && cooldown == other.cooldown && plugin == other.plugin && lastSend == other.lastSend)
+
+    override fun hashCode(): Int = Objects.hash(cooldown, plugin, lastSend)
+
+    override fun toString(): String = "WarningSender(cooldown=$cooldown, lastSend=$lastSend)"
 }
