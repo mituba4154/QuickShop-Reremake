@@ -24,7 +24,6 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.MapMaker;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
-import io.papermc.lib.PaperLib;
 import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
 import org.bukkit.Bukkit;
@@ -1539,7 +1538,7 @@ public class SimpleShopManager implements ShopManager, Reloadable {
                     }
                 } else {
                     // optimize for performance
-                    BlockState state = PaperLib.getBlockState(currentBlock, false).getState();
+                    BlockState state = currentBlock.getState(false);
                     if (!(state instanceof Container)) {
                         return null;
                     }

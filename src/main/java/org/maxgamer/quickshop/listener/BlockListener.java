@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.listener;
 
-import io.papermc.lib.PaperLib;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -110,7 +109,7 @@ public class BlockListener extends AbstractProtectionListener {
             shop.delete();
             plugin.text().of(p, "success-removed-shop").send();
         } else if (Util.isWallSign(b.getType())) {
-            BlockState state = PaperLib.getBlockState(b, false).getState();
+            BlockState state = b.getState(false);
             if (state instanceof Sign) {
                 Sign sign = (Sign) state;
                 if (sign.getLine(0).equals(super.getPlugin().getConfig().getString("lockette.private"))

@@ -23,7 +23,6 @@ import com.lishid.openinv.IOpenInv;
 import de.tr7zw.nbtapi.NBTCompound;
 import de.tr7zw.nbtapi.NBTList;
 import de.tr7zw.nbtapi.NBTTileEntity;
-import io.papermc.lib.PaperLib;
 import lombok.EqualsAndHashCode;
 import me.lucko.helper.serialize.BlockPosition;
 import net.md_5.bungee.api.chat.BaseComponent;
@@ -878,7 +877,7 @@ public class ContainerShop implements Shop {
                     //Due to spigot internal changes, snapshot need to be updated for nbt changes
                     //Such thing not happened to paper (we disable snapshot when getting state),
                     //for performance improvement, we use paperlib to skip snapshot creating again
-                    sign = (Sign) PaperLib.getBlockState(sign.getBlock(), false).getState();
+                    sign = (Sign) sign.getBlock().getState(false);
                 } catch (Exception e) {
                     plugin.getLogger().log(Level.WARNING, "NBTAPI support is broken, disable and fallback... (You can safely ignore this)", e);
                     plugin.disableNBTAPI();
@@ -1215,7 +1214,7 @@ public class ContainerShop implements Shop {
             if (b == null) {
                 continue;
             }
-            BlockState state = PaperLib.getBlockState(b, false).getState();
+            BlockState state = b.getState(false);
             if (!(state instanceof Sign)) {
                 continue;
             }
@@ -1368,7 +1367,7 @@ public class ContainerShop implements Shop {
      */
     public @Nullable Inventory getInventory() {
         Util.ensureThread(false);
-        BlockState state = PaperLib.getBlockState(location.getBlock(), false).getState();
+        BlockState state = location.getBlock().getState(false);
         Inventory inv = null;
         if (state.getType() == Material.ENDER_CHEST && plugin.getOpenInvPlugin() != null) {
             try {//FIXME: Need better impl

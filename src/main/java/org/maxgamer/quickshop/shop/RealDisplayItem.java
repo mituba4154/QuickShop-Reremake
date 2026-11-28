@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.shop;
 
-import io.papermc.lib.PaperLib;
 import lombok.ToString;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
@@ -118,7 +117,7 @@ public class RealDisplayItem extends AbstractDisplayItem {
                     return;
                 }
                 Util.debugLog("Fixing moved Item displayItem " + eItem.getUniqueId() + " at " + eItem.getLocation());
-                PaperLib.teleportAsync(entity, Objects.requireNonNull(getDisplayLocation()), PlayerTeleportEvent.TeleportCause.UNKNOWN);
+                entity.teleportAsync(Objects.requireNonNull(getDisplayLocation()), PlayerTeleportEvent.TeleportCause.UNKNOWN);
                 return;
             }
         }

@@ -341,19 +341,6 @@ public final class EnvironmentChecker {
         return new ResultContainer(CheckResult.PASSED, "Server is unmodified.");
     }
 
-    @EnvCheckEntry(name = "CoreSupport Test", priority = 6)
-    public ResultContainer coreSupportTest() {
-        String nmsVersion = ReflectFactory.getNMSVersion();
-        GameVersion gameVersion = GameVersion.get(nmsVersion);
-        if (!gameVersion.isCoreSupports()) {
-            return new ResultContainer(CheckResult.STOP_WORKING, "Your Minecraft version is no longer supported: " + ReflectFactory.getServerVersion() + " (" + nmsVersion + ")");
-        }
-        if (gameVersion == GameVersion.UNKNOWN) {
-            return new ResultContainer(CheckResult.WARNING, "QuickShop may not fully support version " + nmsVersion + "/" + ReflectFactory.getServerVersion() + ", Some features may not work.");
-        }
-        return new ResultContainer(CheckResult.PASSED, "Passed checks");
-    }
-
     @EnvCheckEntry(name = "Virtual DisplayItem Support Test", priority = 7)
     public ResultContainer virtualDisplaySupportTest() {
         String nmsVersion = ReflectFactory.getNMSVersion();
@@ -382,14 +369,13 @@ public final class EnvironmentChecker {
     }
 
 
-    @EnvCheckEntry(name = "GameVersion supporting Test", priority = 9)
+    @EnvCheckEntry(name = "Minecraft Version", priority = 9)
     public ResultContainer gamerVersionSupportTest() {
-        String nmsVersion = ReflectFactory.getNMSVersion();
-        GameVersion gameVersion = GameVersion.get(nmsVersion);
-        if (gameVersion == GameVersion.UNKNOWN) {
-            return new ResultContainer(CheckResult.WARNING, "Your Minecraft server version not tested by developers, QuickShop may ran into issues on this version.");
+        String version = Bukkit.getMinecraftVersion();
+        if (!version.equals("26.3")) {
+            return new ResultContainer(CheckResult.WARNING, "This build targets Minecraft 26.3. Running version: " + version);
         }
-        return new ResultContainer(CheckResult.PASSED, "Passed checks");
+        return new ResultContainer(CheckResult.PASSED, "Minecraft " + version);
     }
 
     @EnvCheckEntry(name = "PacketListenerAPI Conflict Test", priority = 10)

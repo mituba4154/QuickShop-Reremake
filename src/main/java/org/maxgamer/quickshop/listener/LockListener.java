@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.listener;
 
-import io.papermc.lib.PaperLib;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
@@ -75,7 +74,7 @@ public class LockListener extends AbstractProtectionListener {
             return;
         }
         Block b = e.getBlock();
-        BlockState state = PaperLib.getBlockState(b, false).getState();
+        BlockState state = b.getState(false);
         if (state instanceof Sign) {
             final Sign sign = (Sign) state;
             if (sign.getLine(0).equals(super.getPlugin().getConfig().getString("lockette.private"))

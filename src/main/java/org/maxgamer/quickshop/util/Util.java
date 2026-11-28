@@ -24,7 +24,6 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.EvictingQueue;
 import de.themoep.minedown.MineDown;
 import de.themoep.minedown.MineDownParser;
-import io.papermc.lib.PaperLib;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.SneakyThrows;
@@ -204,7 +203,7 @@ public class Util {
         if (!isShoppables(b.getType())) {
             return false;
         }
-        final BlockState bs = PaperLib.getBlockState(b, false).getState();
+        final BlockState bs = b.getState(false);
         if (bs instanceof EnderChest) { // BlockState for Mod supporting
             return plugin.getOpenInvPlugin() != null;
         }

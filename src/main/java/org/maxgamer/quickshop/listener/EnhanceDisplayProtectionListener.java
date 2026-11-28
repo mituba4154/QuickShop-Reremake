@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.listener;
 
-import io.papermc.lib.PaperLib;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -167,7 +166,7 @@ public class EnhanceDisplayProtectionListener extends AbstractProtectionListener
         if (AbstractDisplayItem.checkIsGuardItemStack(itemStack)) {
             event.setCancelled(true);
             Block furnace = event.getBlock();
-            BlockState state = PaperLib.getBlockState(event.getBlock(), false).getState();
+            BlockState state = event.getBlock().getState(false);
             if (state instanceof Furnace) {
                 Furnace furnace1 = (Furnace) furnace.getState();
                 sendAlert("[DisplayGuard] Block  " + event.getBlock().getLocation() + " trying burn with DisplayItem.");
@@ -179,7 +178,7 @@ public class EnhanceDisplayProtectionListener extends AbstractProtectionListener
     @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGHEST)
     public void block(FurnaceSmeltEvent event) {
         ItemStack itemStack = event.getSource();
-        BlockState furnace = PaperLib.getBlockState(event.getBlock(), false).getState();
+        BlockState furnace = event.getBlock().getState(false);
         if (AbstractDisplayItem.checkIsGuardItemStack(itemStack)) {
             event.setCancelled(true);
             if (furnace instanceof Furnace) {
