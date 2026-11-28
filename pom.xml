@@ -578,13 +578,6 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>com.bekvon.bukkit.residence</groupId>
-            <artifactId>Residence</artifactId>
-            <version>5.0.1.0</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/lib/Residence5.0.1.0.jar</systemPath>
-        </dependency>
-        <dependency>
             <groupId>com.massivecraft</groupId>
             <artifactId>Factions</artifactId>
             <version>1.6.9.5-U0.6.0</version>
@@ -608,13 +601,6 @@
             <artifactId>MineDown</artifactId>
             <version>1.7.1-modified</version>
             <scope>compile</scope>
-        </dependency>
-        <dependency>
-            <groupId>me.xanium</groupId>
-            <artifactId>GemsEconomy</artifactId>
-            <scope>system</scope>
-            <version>4.9.3-GCRemake-1.6</version>
-            <systemPath>${project.basedir}/lib/GemsEconomy-4.9.2.jar</systemPath>
         </dependency>
         <dependency>
             <groupId>tne.tne</groupId>

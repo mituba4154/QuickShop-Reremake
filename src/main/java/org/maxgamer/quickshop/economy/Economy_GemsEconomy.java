@@ -19,11 +19,7 @@
 
 package org.maxgamer.quickshop.economy;
 
-import lombok.Getter;
-import lombok.Setter;
 import lombok.ToString;
-import me.xanium.gemseconomy.api.GemsEconomyAPI;
-import me.xanium.gemseconomy.currency.Currency;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
@@ -35,7 +31,9 @@ import org.maxgamer.quickshop.util.economyformatter.BuiltInEconomyFormatter;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 
+import java.lang.reflect.Method;
 import java.util.UUID;
+import java.util.logging.Level;
 
 @ToString
 public class Economy_GemsEconomy extends AbstractEconomy {
@@ -43,9 +41,12 @@ public class Economy_GemsEconomy extends AbstractEconomy {
     private final QuickShop plugin;
     private final BuiltInEconomyFormatter formatter;
     private boolean allowLoan;
-    @Getter
-    @Setter
-    private GemsEconomyAPI api;
+    private Plugin provider;
+    private Object api;
+    private Method findCurrency;
+    private Method deposit;
+    private Method withdraw;
+    private Method balance;
 
     public Economy_GemsEconomy(@NotNull QuickShop plugin) {
         super();
@@ -62,18 +63,37 @@ public class Economy_GemsEconomy extends AbstractEconomy {
     }
 
     private void setupEconomy() {
-        this.api = new GemsEconomyAPI();
+        provider = plugin.getServer().getPluginManager().getPlugin("GemsEconomy");
+        if (provider == null || !provider.isEnabled()) {
+            return;
+        }
+        try {
+            Class<?> apiType = Class.forName("me.xanium.gemseconomy.api.GemsEconomyAPI", false,
+                    provider.getClass().getClassLoader());
+            findCurrency = apiType.getMethod("getCurrency", String.class);
+            Class<?> currencyType = findCurrency.getReturnType();
+            deposit = apiType.getMethod("deposit", UUID.class, double.class, currencyType);
+            withdraw = apiType.getMethod("withdraw", UUID.class, double.class, currencyType);
+            balance = apiType.getMethod("getBalance", UUID.class, currencyType);
+            api = apiType.getConstructor().newInstance();
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            plugin.getLogger().log(Level.WARNING, "Could not bind the GemsEconomy API", exception);
+        }
     }
 
     @Nullable
-    private Currency getCurrency(@NotNull World world, @Nullable String currency) {
-        if (!isValid()) {
-            return null;
+    private Object getCurrency(@Nullable String currency) throws ReflectiveOperationException {
+        return currency == null ? null : findCurrency.invoke(api, currency);
+    }
+
+    private boolean changeBalance(Method operation, UUID owner, double amount, String currency) {
+        try {
+            operation.invoke(api, owner, amount, getCurrency(currency));
+            return true;
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().log(Level.WARNING, "GemsEconomy balance change failed", exception);
+            return false;
         }
-        if (currency == null) {
-            return null;
-        }
-        return this.api.getCurrency(currency);
     }
 
     /**
@@ -89,8 +109,7 @@ public class Economy_GemsEconomy extends AbstractEconomy {
         if (!isValid()) {
             return false;
         }
-        this.api.deposit(name, amount, getCurrency(world, currency));
-        return true;
+        return changeBalance(deposit, name, amount, currency);
     }
 
     /**
@@ -141,7 +160,12 @@ public class Economy_GemsEconomy extends AbstractEconomy {
         if (!isValid()) {
             return 0.0;
         }
-        return this.api.getBalance(name, getCurrency(world, currency));
+        try {
+            return ((Number) balance.invoke(api, name, getCurrency(currency))).doubleValue();
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().log(Level.WARNING, "GemsEconomy balance lookup failed", exception);
+            return Double.NaN;
+        }
     }
 
     /**
@@ -169,13 +193,10 @@ public class Economy_GemsEconomy extends AbstractEconomy {
         if (!isValid()) {
             return false;
         }
-        if (!allowLoan) {
-            if (getBalance(name, world, currency) < amount) {
-                return false;
-            }
+        if (!allowLoan && !(getBalance(name, world, currency) >= amount)) {
+            return false;
         }
-        this.api.withdraw(name, amount, getCurrency(world, currency));
-        return true;
+        return changeBalance(withdraw, name, amount, currency);
     }
 
     /**
@@ -199,7 +220,15 @@ public class Economy_GemsEconomy extends AbstractEconomy {
      */
     @Override
     public boolean hasCurrency(@NotNull World world, @NotNull String currency) {
-        return getCurrency(world, currency) != null;
+        if (!isValid()) {
+            return false;
+        }
+        try {
+            return getCurrency(currency) != null;
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().log(Level.WARNING, "GemsEconomy currency lookup failed", exception);
+            return false;
+        }
     }
 
     /**
@@ -224,7 +253,7 @@ public class Economy_GemsEconomy extends AbstractEconomy {
      */
     @Override
     public boolean isValid() {
-        return this.api != null;
+        return api != null && provider.isEnabled();
     }
 
     @Override
