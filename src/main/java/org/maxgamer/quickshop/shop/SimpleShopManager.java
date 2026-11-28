@@ -44,10 +44,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.PotionMeta;
-import org.bukkit.potion.PotionData;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
@@ -73,10 +69,8 @@ import org.maxgamer.quickshop.integration.SimpleIntegrationManager;
 import org.maxgamer.quickshop.localization.LocalizedMessagePair;
 import org.maxgamer.quickshop.ui.NegiShopInventory;
 import org.maxgamer.quickshop.util.CalculateUtil;
-import org.maxgamer.quickshop.util.ChatSheetPrinter;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.PlayerFinder;
-import org.maxgamer.quickshop.util.RomanNumber;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.economyformatter.EconomyFormatter;
 import org.maxgamer.quickshop.util.holder.Result;
@@ -1299,118 +1293,40 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         if (sender == null) {
             return;
         }
-        ChatSheetPrinter chatSheetPrinter = new ChatSheetPrinter(sender);
-        chatSheetPrinter.printHeader();
-        chatSheetPrinter.printLine(plugin.text().of(sender, "menu.successful-purchase").forLocale());
-        chatSheetPrinter.printLine(plugin.text().of(sender, "menu.item-name-and-price", Integer.toString(amount * shop.getItem().getAmount()), MsgUtil.getTranslateText(shop.getItem()), format(total, shop)).forLocale());
-        MsgUtil.printEnchantment(sender, shop, chatSheetPrinter);
-        chatSheetPrinter.printFooter();
+        sendTradeResult(sender, shop, amount, total, "menu.successful-purchase", List.of());
     }
 
-    /**
-     * Send a sellSuccess message for a player.
-     *
-     * @param seller Target player
-     * @param shop   Target shop
-     * @param amount Trading item amounts.
-     */
     @Override
     public void sendSellSuccess(@NotNull UUID seller, @NotNull Shop shop, int amount, double total) {
         Player sender = Bukkit.getPlayer(seller);
         if (sender == null) {
             return;
         }
-        ChatSheetPrinter chatSheetPrinter = new ChatSheetPrinter(sender);
-        chatSheetPrinter.printHeader();
-        chatSheetPrinter.printLine(plugin.text().of(sender, "menu.successfully-sold").forLocale());
-        chatSheetPrinter.printLine(
-                plugin.text().of(sender,
-                        "menu.item-name-and-price",
-                        Integer.toString(amount),
-                        MsgUtil.getTranslateText(shop.getItem()),
-                        format(total, shop)).forLocale());
+        List<String> details = new ArrayList<>();
         if (plugin.getConfig().getBoolean("show-tax")) {
             double tax = getTax(shop, seller);
             if (tax != 0) {
-                if (!seller.equals(shop.getOwner())) {
-                    chatSheetPrinter.printLine(
-                            plugin.text().of(sender, "menu.sell-tax", format(tax * total, shop)).forLocale());
-                } else {
-                    chatSheetPrinter.printLine(plugin.text().of(sender, "menu.sell-tax-self").forLocale());
-                }
+                details.add(seller.equals(shop.getOwner())
+                        ? plugin.text().of(sender, "menu.sell-tax-self").forLocale()
+                        : plugin.text().of(sender, "menu.sell-tax", format(tax * total, shop)).forLocale());
             }
         }
-        MsgUtil.printEnchantment(sender, shop, chatSheetPrinter);
-        chatSheetPrinter.printFooter();
+        sendTradeResult(sender, shop, amount, total, "menu.successfully-sold", details);
     }
 
-    /**
-     * Send a shop infomation to a player.
-     *
-     * @param p    Target player
-     * @param shop The shop
-     */
+    private void sendTradeResult(Player player, Shop shop, int quantity, double total, String title, List<String> details) {
+        ItemStack item = shop.getItem();
+        List<String> lines = new ArrayList<>();
+        lines.add(plugin.text().of(player, "menu.item-name-and-price", Long.toString((long) quantity * item.getAmount()),
+                MsgUtil.getTranslateText(item), format(total, shop)).forLocale());
+        lines.addAll(details);
+        NegiShopInventory.openTradeResult(plugin, player, item, plugin.text().of(player, title).forLocale(), lines);
+    }
+
     @Override
     public void sendShopInfo(@NotNull Player p, @NotNull Shop shop) {
-        // Potentially faster with an array?
-        ItemStack items = shop.getItem();
-        ChatSheetPrinter chatSheetPrinter = new ChatSheetPrinter(p);
-        chatSheetPrinter.printHeader();
-        chatSheetPrinter.printLine(plugin.text().of(p, "menu.shop-information").forLocale());
-        chatSheetPrinter.printLine(plugin.text().of(p, "menu.owner", shop.ownerName()).forLocale());
-        // Enabled
-        plugin.getQuickChat().send(p, plugin.getQuickChat().getItemHologramChat(shop, items, p, ChatColor.DARK_PURPLE + plugin.text().of(p, "tableformat.left_begin").forLocale() + plugin.text().of(p, "menu.item", MsgUtil.getTranslateText(shop.getItem())).forLocale() + "  "));
-        if (Util.isTool(items.getType())) {
-            chatSheetPrinter.printLine(
-                    plugin.text().of(p, "menu.damage-percent-remaining", Util.getToolPercentage(items)).forLocale());
-        }
-        if (shop.isSelling()) {
-            if (shop.getRemainingStock() == -1) {
-                chatSheetPrinter.printLine(
-                        plugin.text().of(p, "menu.stock", plugin.text().of(p, "signs.unlimited").forLocale()).forLocale());
-            } else {
-                chatSheetPrinter.printLine(
-                        plugin.text().of(p, "menu.stock", Integer.toString(shop.getRemainingStock())).forLocale());
-            }
-        } else {
-            if (shop.getRemainingSpace() == -1) {
-                chatSheetPrinter.printLine(
-                        plugin.text().of(p, "menu.space", plugin.text().of(p, "signs.unlimited").forLocale()).forLocale());
-            } else {
-                chatSheetPrinter.printLine(
-                        plugin.text().of(p, "menu.space", Integer.toString(shop.getRemainingSpace())).forLocale());
-            }
-        }
-        if (shop.getItem().getAmount() == 1) {
-            chatSheetPrinter.printLine(plugin.text().of(p, "menu.price-per", MsgUtil.getTranslateText(shop.getItem()), format(shop.getPrice(), shop)).forLocale());
-        } else {
-            chatSheetPrinter.printLine(plugin.text().of(p, "menu.price-per-stack", MsgUtil.getTranslateText(shop.getItem()), format(shop.getPrice(), shop), Integer.toString(shop.getItem().getAmount())).forLocale());
-        }
-        if (shop.isBuying()) {
-            chatSheetPrinter.printLine(plugin.text().of(p, "menu.this-shop-is-buying").forLocale());
-        } else {
-            chatSheetPrinter.printLine(plugin.text().of(p, "menu.this-shop-is-selling").forLocale());
-        }
-        MsgUtil.printEnchantment(p, shop, chatSheetPrinter);
-        if (items.getItemMeta() instanceof PotionMeta) {
-            PotionMeta potionMeta = (PotionMeta) items.getItemMeta();
-            PotionData potionData = potionMeta.getBasePotionData();
-            PotionEffectType potionEffectType = potionData.getType().getEffectType();
-            if (potionEffectType != null) {
-                chatSheetPrinter.printLine(plugin.text().of(p, "menu.effects").forLocale());
-                //Because the bukkit API limit, we can't get the actual effect level
-                chatSheetPrinter.printLine(ChatColor.YELLOW + MsgUtil.getPotioni18n(potionEffectType));
-            }
-            if (potionMeta.hasCustomEffects()) {
-                for (PotionEffect potionEffect : potionMeta.getCustomEffects()) {
-                    // https://hub.spigotmc.org/jira/browse/SPIGOT-1697
-                    // Internal api notes: amplifier starts from zero, so plus one to get the correct result
-                    int level = potionEffect.getAmplifier() + 1;
-                    chatSheetPrinter.printLine(ChatColor.YELLOW + MsgUtil.getPotioni18n(potionEffect.getType()) + " " + (level <= 10 ? RomanNumber.toRoman(potionEffect.getAmplifier()) : level));
-                }
-            }
-        }
-        chatSheetPrinter.printFooter();
+        int available = shop.isSelling() ? shop.getRemainingStock() : shop.getRemainingSpace();
+        NegiShopInventory.openProduct(plugin, p, shop, format(shop.getPrice(), shop), available);
     }
 
     private boolean isValidTradeAmount(int quantity, int bundleSize) {

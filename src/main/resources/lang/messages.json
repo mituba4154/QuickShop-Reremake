@@ -5,6 +5,7 @@
     "sell": "Sell",
     "invalid-amount": "Enter a whole number within the available quantity.",
     "confirm": "Confirm trade",
+    "close": "Close",
     "selected-quantity": "Quantity: {0}",
     "open-failed": "The shop inventory could not be opened.",
     "all": "Trade all",

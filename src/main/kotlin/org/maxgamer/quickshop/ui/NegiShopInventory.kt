@@ -8,6 +8,10 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.ItemFlag
+import org.bukkit.inventory.meta.Damageable
+import org.bukkit.inventory.meta.EnchantmentStorageMeta
+import org.bukkit.inventory.meta.PotionMeta
 import org.bukkit.util.BlockIterator
 import org.mituba01.negilib.api.NegiLib
 import org.mituba01.negilib.api.NegiLibApiVersion
@@ -28,7 +32,9 @@ import org.mituba01.negilib.api.renderer.RenderRequest
 import org.mituba01.negilib.api.session.UiSessionId
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.shop.Shop
+import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.MsgUtil.ControlPanelOption
+import org.maxgamer.quickshop.util.RomanNumber
 import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.BiConsumer
@@ -37,10 +43,13 @@ import java.util.logging.Level
 
 object NegiShopInventory {
     private val tradeDocument = UiDocumentId.of("quickshop", "trade")
+    private val productDocument = UiDocumentId.of("quickshop", "product")
+    private val resultDocument = UiDocumentId.of("quickshop", "result")
     private val confirmationDocument = UiDocumentId.of("quickshop", "confirm-trade")
     private val controlDocument = UiDocumentId.of("quickshop", "control")
     private val createDocument = UiDocumentId.of("quickshop", "create")
     private val confirmAction = UiElementId.of("confirm")
+    private val dismissAction = UiElementId.of("dismiss")
     private val allAction = UiElementId.of("all")
     private val sellingShop = UiElementId.of("selling")
     private val buyingShop = UiElementId.of("buying")
@@ -66,7 +75,7 @@ object NegiShopInventory {
     fun closeSessions(plugin: QuickShop) {
         val provider = service ?: return
         service = null
-        for (document in listOf(tradeDocument, confirmationDocument, createDocument, controlDocument)) {
+        for (document in listOf(tradeDocument, confirmationDocument, createDocument, controlDocument, productDocument, resultDocument)) {
             try {
                 provider.closeForDocument(document, CloseReason.PLUGIN_DISABLE)
             } catch (failure: RuntimeException) {
@@ -91,18 +100,13 @@ object NegiShopInventory {
         val actionLabel = if (buy) "inventory-ui.buy" else "inventory-ui.sell"
         val priceLine = text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
             price.orEmpty(), item.amount.toString())
-        val availability = if (available < 0) plugin.text().of(player, "signs.unlimited").forLocale()
-            else available.toString()
-        val document = UiDocument.builder(tradeDocument, text(plugin, player, "menu.shop-information"))
-            .addBody(UiTextBlock.of(text(plugin, player, "menu.owner", shop.ownerName())))
-            .addBody(UiTextBlock.of(text(plugin, player, if (buy) "menu.stock" else "menu.space", availability)))
-            .addBody(UiTextBlock.of(priceLine))
+        val document = productDetails(plugin, player, shop, tradeDocument, priceLine, available)
         if (maximum > 0) {
             document.addInput(UiTextInput(amountField, text(plugin, player, "inventory-ui.amount", maximum.toString()),
                 "1", 10, true, null))
         }
         document.addAction(UiActionElement.builder(confirmAction, text(plugin, player, actionLabel))
-            .item(UiItemSpec.builder(item.type.key.toString()).name(item.displayName()).build())
+            .item(itemIcon(item))
             .enabled(maximum > 0).build())
         if (maximum > 0) {
             document.addAction(UiActionElement.builder(allAction, text(plugin, player, "inventory-ui.all")).build())
@@ -144,7 +148,7 @@ object NegiShopInventory {
         val document = UiDocument.builder(createDocument, text(plugin, player, "inventory-ui.create"))
             .addInput(UiTextInput(priceField, text(plugin, player, "inventory-ui.price"),
                 presetPrice.orEmpty(), 32, true, null))
-        val item = UiItemSpec.builder(shopItem.type.key.toString()).name(shopItem.displayName()).build()
+        val item = itemIcon(shopItem)
         val sellingLabel = if (selectType) "inventory-ui.create-selling" else "inventory-ui.create"
         document.addAction(UiActionElement.builder(sellingShop, text(plugin, player, sellingLabel)).item(item).build())
         if (selectType && canCreateBuyingShop) {
@@ -224,6 +228,87 @@ object NegiShopInventory {
                 player.performCommand("quickshop:qs " + if (argument.isEmpty()) command else "$command $argument")
             }
         }
+    }
+
+    @JvmStatic
+    fun openProduct(plugin: QuickShop, player: Player, shop: Shop, price: String?, available: Int) {
+        val item = shop.item
+        val priceLine = text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
+            price.orEmpty(), item.amount.toString())
+        val document = productDetails(plugin, player, shop, productDocument, priceLine, available)
+        openReadOnly(plugin, player, document, item)
+    }
+
+    @JvmStatic
+    fun openTradeResult(plugin: QuickShop, player: Player, item: ItemStack, title: String, lines: List<String>) {
+        val document = UiDocument.builder(resultDocument, legacyText.deserialize(title))
+        for (line in lines) document.addBody(UiTextBlock.of(legacyText.deserialize(line)))
+        openReadOnly(plugin, player, document, item)
+    }
+
+    private fun productDetails(
+        plugin: QuickShop,
+        player: Player,
+        shop: Shop,
+        id: UiDocumentId,
+        price: Component,
+        available: Int
+    ): UiDocument.Builder {
+        val item = shop.item
+        val availability = if (available == -1) plugin.text().of(player, "signs.unlimited").forLocale()
+            else available.toString()
+        val document = UiDocument.builder(id, text(plugin, player, "menu.shop-information"))
+            .addBody(UiTextBlock.of(text(plugin, player, "menu.owner", shop.ownerName())))
+            .addBody(UiTextBlock.of(text(plugin, player, if (shop.isSelling) "menu.stock" else "menu.space", availability)))
+            .addBody(UiTextBlock.of(price))
+            .addBody(UiTextBlock.of(text(plugin, player,
+                if (shop.isSelling) "menu.this-shop-is-selling" else "menu.this-shop-is-buying")))
+        if (Util.isTool(item.type)) {
+            document.addBody(UiTextBlock.of(text(plugin, player, "menu.damage-percent-remaining", Util.getToolPercentage(item))))
+        }
+        val meta = item.itemMeta ?: return document
+        if (!(meta.hasItemFlag(ItemFlag.HIDE_ENCHANTS) && plugin.config.getBoolean("respect-item-flag"))) {
+            for ((enchantment, level) in meta.enchants) {
+                document.addBody(UiTextBlock.of(Component.text("${MsgUtil.getEnchi18n(enchantment)} ${RomanNumber.toRoman(level)}")))
+            }
+            if (meta is EnchantmentStorageMeta) {
+                for ((enchantment, level) in meta.storedEnchants) {
+                    document.addBody(UiTextBlock.of(Component.text("${MsgUtil.getEnchi18n(enchantment)} ${RomanNumber.toRoman(level)}")))
+                }
+            }
+        }
+        if (meta is PotionMeta) {
+            @Suppress("DEPRECATION")
+            val baseEffect = meta.basePotionData?.type?.effectType
+            if (baseEffect != null) {
+                document.addBody(UiTextBlock.of(Component.text(MsgUtil.getPotioni18n(baseEffect))))
+            }
+            for (effect in meta.customEffects) {
+                val level = effect.amplifier + 1
+                document.addBody(UiTextBlock.of(Component.text("${MsgUtil.getPotioni18n(effect.type)} $level")))
+            }
+        }
+        return document
+    }
+
+    private fun openReadOnly(plugin: QuickShop, player: Player, document: UiDocument.Builder, item: ItemStack) {
+        document.addAction(UiActionElement.builder(dismissAction, text(plugin, player, "inventory-ui.close"))
+            .item(itemIcon(item)).build())
+        open(plugin, player, document.build(), Runnable {}) { interaction ->
+            if (interaction.elementId() == dismissAction) Runnable {} else null
+        }
+    }
+
+    private fun itemIcon(item: ItemStack): UiItemSpec {
+        val icon = UiItemSpec.builder(item.type.key.toString()).name(item.displayName())
+        val meta = item.itemMeta ?: return icon.build()
+        meta.lore()?.let(icon::lore)
+        if (meta.hasCustomModelData()) icon.customModelData(meta.customModelData)
+        if (meta.hasEnchants() || (meta is EnchantmentStorageMeta && meta.hasStoredEnchants())) icon.glint(true)
+        if (meta is Damageable && meta.hasDamage()) {
+            icon.components(org.mituba01.negilib.api.model.UiItemComponents.builder().damage(meta.damage).build())
+        }
+        return icon.build()
     }
 
     private fun canManage(player: Player, shop: Shop): Boolean {
