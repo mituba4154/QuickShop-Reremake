@@ -6,9 +6,9 @@ This page records how this fork of QuickShop-Reremake was verified and what rema
 
 ## Verification record / 確認記録
 
-The JAR built from commit `1654a9e4f` (`target/QuickShop.jar`) was placed unchanged in each server. Each server started, reached `Done`, and was stopped with `stop`. The logs contained no `ERROR` lines or exceptions.
+The JAR built from commit `3194b6854` (`target/QuickShop.jar`) was placed unchanged in each server. Each server started, reached `Done`, and was stopped with `stop`. The logs contained no `ERROR` lines or exceptions.
 
-コミット `1654a9e4f` からビルドした `target/QuickShop.jar` を、変更せずに各サーバーへ配置した。いずれのサーバーも起動して `Done` に達し、`stop` で停止した。ログに `ERROR` 行と例外は無かった。
+コミット `3194b6854` からビルドした `target/QuickShop.jar` を、変更せずに各サーバーへ配置した。いずれのサーバーも起動して `Done` に達し、`stop` で停止した。ログに `ERROR` 行と例外は無かった。
 
 | Environment / 環境 | Plugins / 同時導入 | Result / 結果 |
 |---|---|---|
