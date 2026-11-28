@@ -633,10 +633,7 @@ public class MsgUtil {
      */
     public static void sendGlobalAlert(@Nullable String content) {
         if (content == null) {
-            Util.debugLog("Content is null");
-            Throwable throwable =
-                    new Throwable("Known issue: Global Alert accepted null string, what the fuck");
-            plugin.getSentryErrorReporter().sendError(throwable, "NullCheck");
+            Util.debugLog("Ignoring a global alert with null content");
             return;
         }
         sendMessageToOps(content);

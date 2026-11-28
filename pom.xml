@@ -114,10 +114,6 @@
                             <shadedPattern>org.maxgamer.quickshop.shade.me.lucko.</shadedPattern>
                         </relocation>
                         <relocation>
-                            <pattern>com.rollbar.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.rollbar.</shadedPattern>
-                        </relocation>
-                        <relocation>
                             <pattern>com.dumptruckman.bukkit.configuration.</pattern>
                             <shadedPattern>org.maxgamer.quickshop.shade.com.dumptruckman.bukkit.configuration.
                             </shadedPattern>
@@ -659,11 +655,6 @@
             <version>3.2.1</version>
             <scope>system</scope>
             <systemPath>${project.basedir}/lib/BlocksHub-3.2.1.jar</systemPath>
-        </dependency>
-        <dependency>
-            <groupId>com.rollbar</groupId>
-            <version>2.2.0</version>
-            <artifactId>rollbar-java</artifactId>
         </dependency>
         <dependency>
             <groupId>com.github.PotatoCraft-Studio</groupId>
