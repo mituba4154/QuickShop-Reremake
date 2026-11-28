@@ -35,8 +35,6 @@ import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.localization.text.TextManager;
 import org.maxgamer.quickshop.api.localization.text.postprocessor.PostProcessor;
-import org.maxgamer.quickshop.localization.text.distributions.Distribution;
-import org.maxgamer.quickshop.localization.text.distributions.crowdin.CrowdinOTA;
 import org.maxgamer.quickshop.localization.text.postprocessing.impl.ColorProcessor;
 import org.maxgamer.quickshop.localization.text.postprocessing.impl.FillerProcessor;
 import org.maxgamer.quickshop.localization.text.postprocessing.impl.PlaceHolderApiProcessor;
@@ -53,6 +51,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.net.URISyntaxException;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -66,10 +67,10 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 public class SimpleTextManager implements TextManager, Reloadable {
-    private static final String CROWDIN_LANGUAGE_FILE_PATH = "/master/crowdin/lang/%locale%/messages.json";
+    private static final String LOCALE_DIRECTORY = "crowdin/lang/";
+    private static final String LANGUAGE_FILE = "/" + LOCALE_DIRECTORY + "%locale%/messages.json";
     public final List<PostProcessor> postProcessors = new ArrayList<>();
     private final QuickShop plugin;
-    private final Distribution distribution;
     // <File <Locale, Section>>
     private final LanguageFilesManager languageFilesManager = new LanguageFilesManager();
 
@@ -77,8 +78,6 @@ public class SimpleTextManager implements TextManager, Reloadable {
     public SimpleTextManager(QuickShop plugin) {
         this.plugin = plugin;
         plugin.getReloadManager().register(this);
-        plugin.getLogger().info("Translation over-the-air platform selected: Crowdin");
-        this.distribution = new CrowdinOTA(plugin);
     }
 
     /**
@@ -125,7 +124,9 @@ public class SimpleTextManager implements TextManager, Reloadable {
                 stream = plugin.getResource("lang/" + fileName);
             }
             if (stream != null) {
-                bundledLang.loadFromString(new String(IOUtils.toByteArray(new InputStreamReader(stream, StandardCharsets.UTF_8), StandardCharsets.UTF_8), StandardCharsets.UTF_8));
+                try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                    bundledLang.loadFromString(IOUtils.toString(reader));
+                }
             } else {
                 plugin.getLogger().log(Level.WARNING, "Cannot load bundled language file from jar, bundled language files " + (parentStr == null ? "" : parentStr) + "/" + fileName + " not found.");
                 bundledLang = new JsonConfiguration();
@@ -144,7 +145,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      * Reset everything
      */
     private void reset() {
-        languagesCache.cleanUp();
+        languagesCache.invalidateAll();
         languageFilesManager.reset();
         postProcessors.clear();
         availableLanguages.clear();
@@ -202,87 +203,50 @@ public class SimpleTextManager implements TextManager, Reloadable {
         }
     }
 
-    /**
-     * Getting configuration from distribution platform
-     *
-     * @param distributionFile Distribution path
-     * @param distributionCode Locale code on distribution platform
-     * @return The configuration
-     * @throws Exception Any errors when getting it
-     */
-    private JsonConfiguration getDistributionConfiguration(@NotNull String distributionFile, @NotNull String distributionCode) throws Exception {
-        JsonConfiguration configuration = new JsonConfiguration();
+    private List<String> bundledLocales() {
         try {
-            // Load the locale file from local cache if available
-            // Or load the locale file from remote server if it had updates or not exists.
-            configuration.loadFromString(distribution.getFile(distributionFile, distributionCode));
-        } catch (InvalidConfigurationException exception) {
-            // Force loading the locale file form remote server because file not valid.
-            configuration.loadFromString(distribution.getFile(distributionFile, distributionCode, true));
+            Path source = Path.of(plugin.getClass().getProtectionDomain().getCodeSource().getLocation().toURI());
+            if (Files.isDirectory(source)) {
+                try (Stream<Path> paths = Files.list(source.resolve(LOCALE_DIRECTORY))) {
+                    return paths.filter(path -> Files.isRegularFile(path.resolve("messages.json")))
+                            .map(path -> path.getFileName().toString()).sorted().toList();
+                }
+            }
+            try (JarFile jar = new JarFile(source.toFile())) {
+                return jar.stream().filter(entry -> !entry.isDirectory())
+                        .map(entry -> entry.getName())
+                        .filter(name -> name.startsWith(LOCALE_DIRECTORY) && name.endsWith("/messages.json"))
+                        .map(name -> name.substring(LOCALE_DIRECTORY.length(), name.length() - "/messages.json".length()))
+                        .sorted().toList();
+            }
+        } catch (IOException | URISyntaxException exception) {
+            plugin.getLogger().log(Level.WARNING, "Could not list bundled QuickShop translations", exception);
+            return List.of();
         }
-        return configuration;
     }
 
-    /**
-     * Loading Crowdin OTA module and i18n system
-     */
     public void load() {
-        plugin.getLogger().info("Checking for translation updates, this may need a while...");
-        this.reset();
-        List<String> enabledLanguagesRegex = plugin.getConfig().getStringList("enabled-languages");
-        //Make sure is a lowercase regex, prevent case-sensitive and underscore issue
-        for (int i = 0; i < enabledLanguagesRegex.size(); i++) {
-            enabledLanguagesRegex.set(i, enabledLanguagesRegex.get(i).toLowerCase(Locale.ROOT).replace("-", "_"));
-        }
-        //====Multi File and Multi-Language loader start====
-        //Init offline default file
-        languageFilesManager.deployBundled(CROWDIN_LANGUAGE_FILE_PATH, loadBundled(CROWDIN_LANGUAGE_FILE_PATH));
-        //Get language code first
-        distribution.getAvailableLanguages().parallelStream().forEach(crowdinCode ->
-                //Then load all the files in this language code
-                distribution.getAvailableFiles().forEach(crowdinFile -> {
-                    try {
-                        // Minecraft client use lowercase
-                        String minecraftCode = crowdinCode.toLowerCase(Locale.ROOT).replace("-", "_");
-                        if (!localeEnabled(minecraftCode, enabledLanguagesRegex)) {
-                            Util.debugLog("Locale: " + minecraftCode + " not enabled in configuration.");
-                            return;
-                        }
-                        //Offline default file
-                        JsonConfiguration defaultFile = loadBundled(crowdinFile);
-                        //Add available language (minecraftCode)
-                        availableLanguages.add(minecraftCode);
-                        Util.debugLog("Loading translation for locale: " + crowdinCode + " (" + minecraftCode + ")");
-                        // Deploy bundled to mapper
-                        languageFilesManager.deployBundled(crowdinFile, defaultFile);
-                        // Loading bundled file (for no internet connection or failed loading)
-                        JsonConfiguration configuration = loadBundled(crowdinFile.replace("%locale%", crowdinCode));
-                        JsonConfiguration remoteConfiguration = getDistributionConfiguration(crowdinFile, crowdinCode);
-                        // Only apply right language-version for client
-                        if (defaultFile.isSet("language-version") && defaultFile.getString("language-version", "0").equals(remoteConfiguration.getString("language-version", "0"))) {
-                            applyOverrideConfiguration(configuration, remoteConfiguration);
-                        }
-                        // Loading override text (allow user modification the translation)
-                        JsonConfiguration override = getOverrideConfiguration(crowdinFile, minecraftCode);
-                        applyOverrideConfiguration(configuration, override);
-                        // Deploy distribution to mapper
-                        // Handle broken case like /[xxx] /
-                        if (crowdinFile.startsWith("/[")) {
-                            crowdinFile = "/" + StringUtils.substringAfter(crowdinFile, "] ");
-                        }
-                        languageFilesManager.deploy(crowdinFile, minecraftCode, configuration, defaultFile);
-                        Util.debugLog("Locale " + crowdinFile.replace("%locale%", crowdinCode) + " has been successfully loaded");
-                    } // Key founds in available locales but not in custom mapping on crowdin platform
-                    catch (IOException e) {
-                        // Network error
-                        plugin.getLogger().log(Level.WARNING, "Couldn't update the translation for locale " + crowdinCode + " please check your network connection.", e);
-                    } catch (Exception e) {
-                        // Translation syntax error or other exceptions
-                        plugin.getLogger().log(Level.WARNING, "Couldn't update the translation for locale " + crowdinCode + ".", e);
-                    }
-                }));
+        reset();
+        List<String> enabledLanguages = plugin.getConfig().getStringList("enabled-languages").stream()
+                .map(locale -> locale.toLowerCase(Locale.ROOT).replace('-', '_')).toList();
+        JsonConfiguration defaultFile = loadBundled(LANGUAGE_FILE);
+        languageFilesManager.deployBundled(LANGUAGE_FILE, defaultFile);
 
-        // Register post processor
+        for (String locale : bundledLocales()) {
+            String minecraftCode = locale.toLowerCase(Locale.ROOT).replace('-', '_');
+            if (!localeEnabled(minecraftCode, enabledLanguages)) {
+                continue;
+            }
+            JsonConfiguration configuration = loadBundled(LANGUAGE_FILE.replace("%locale%", locale));
+            try {
+                applyOverrideConfiguration(configuration, getOverrideConfiguration(LANGUAGE_FILE, minecraftCode));
+            } catch (IOException | InvalidConfigurationException exception) {
+                plugin.getLogger().log(Level.WARNING, "Could not load translation overrides for " + minecraftCode, exception);
+            }
+            languageFilesManager.deploy(LANGUAGE_FILE, minecraftCode, configuration, defaultFile);
+            availableLanguages.add(minecraftCode);
+        }
+
         postProcessors.add(new ColorProcessor());
         postProcessors.add(new FillerProcessor());
         postProcessors.add(new PlaceHolderApiProcessor());
@@ -359,7 +323,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull Text of(@NotNull String path, Object... args) {
-        return new Text(this, (CommandSender) null, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new Text(this, (CommandSender) null, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     /**
@@ -372,7 +336,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull Text of(@Nullable CommandSender sender, @NotNull String path, Object... args) {
-        return new Text(this, sender, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new Text(this, sender, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     /**
@@ -385,7 +349,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull Text of(@Nullable UUID sender, @NotNull String path, Object... args) {
-        return new Text(this, sender, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new Text(this, sender, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     /**
@@ -397,7 +361,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull TextList ofList(@NotNull String path, Object... args) {
-        return new TextList(this, (CommandSender) null, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new TextList(this, (CommandSender) null, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     /**
@@ -410,7 +374,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull TextList ofList(@Nullable UUID sender, @NotNull String path, Object... args) {
-        return new TextList(this, sender, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new TextList(this, sender, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     /**
@@ -423,7 +387,7 @@ public class SimpleTextManager implements TextManager, Reloadable {
      */
     @Override
     public @NotNull TextList ofList(@Nullable CommandSender sender, @NotNull String path, Object... args) {
-        return new TextList(this, sender, languageFilesManager.getDistribution(CROWDIN_LANGUAGE_FILE_PATH), languageFilesManager.getBundled(CROWDIN_LANGUAGE_FILE_PATH), path, args);
+        return new TextList(this, sender, languageFilesManager.getDistribution(LANGUAGE_FILE), languageFilesManager.getBundled(LANGUAGE_FILE), path, args);
     }
 
     @Override

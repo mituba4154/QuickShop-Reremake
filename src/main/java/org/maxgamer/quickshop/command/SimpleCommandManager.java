@@ -246,7 +246,7 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
                         .prefix("update")
                         .hidden(true)
                         .permission("quickshop.alerts")
-                        .executor(new SubCommand_Update(plugin))
+                        .executor(new SubCommand_Update())
                         .build());
         registerCmd(
                 CommandContainer.builder()

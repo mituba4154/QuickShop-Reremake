@@ -132,7 +132,6 @@ import org.maxgamer.quickshop.watcher.OngoingFeeWatcher;
 import org.maxgamer.quickshop.watcher.ShopContainerWatcher;
 import org.maxgamer.quickshop.watcher.SignUpdateWatcher;
 import org.maxgamer.quickshop.watcher.TpsWatcher;
-import org.maxgamer.quickshop.watcher.UpdateWatcher;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -292,9 +291,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     private boolean includeOfflinePlayer;
     @Getter
     private EnvironmentChecker environmentChecker;
-    @Getter
-    @Nullable
-    private UpdateWatcher updateWatcher;
     @Getter
     private BuildInfo buildInfo;
     @Getter
@@ -765,11 +761,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         } catch (IllegalStateException ignored) {
         }
 
-        /* Unload UpdateWatcher */
-        if (this.updateWatcher != null) {
-            this.updateWatcher.uninit();
-        }
-
         Util.debugLog("Cleanup tasks...");
 
         try {
@@ -792,13 +783,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         PluginManager pluginManager = getServer().getPluginManager();
         try {
             File file = Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()).toFile();
-            //When quickshop was updated, we need to stop reloading
-            if (getUpdateWatcher() != null) {
-                File updatedJar = getUpdateWatcher().getUpdater().getUpdatedJar();
-                if (updatedJar != null) {
-                    throw new IllegalStateException("Failed to reload QuickShop! Please consider restarting the server. (Plugin was updated)");
-                }
-            }
             if (!file.exists()) {
                 throw new IllegalStateException("Failed to reload QuickShop! Please consider restarting the server. (Failed to find plugin jar)");
             }
@@ -1073,11 +1057,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         getLogger().info("Cleaning MsgUtils...");
         MsgUtil.loadTransactionMessages();
         MsgUtil.clean();
-        if (this.getConfig().getBoolean("updater", true)) {
-            updateWatcher = new UpdateWatcher();
-            updateWatcher.init();
-        }
-
 
         /* Delay the Ecoonomy system load, give a chance to let economy system register. */
         /* And we have a listener to listen the ServiceRegisterEvent :) */

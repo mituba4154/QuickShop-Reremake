@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is VersionType.java
+ * This file is a part of project QuickShop, the name is SubCommand_Update.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,13 +17,16 @@
  *
  */
 
-package org.maxgamer.quickshop.util.updater;
+package org.maxgamer.quickshop.command.subcommand
 
-public enum VersionType {
-    STABLE,
-    SNAPSHOT,
-    EARLY_ACCESS,
-    BETA,
-    RC,
-    LTS
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import org.bukkit.command.CommandSender
+import org.maxgamer.quickshop.api.command.CommandHandler
+
+class SubCommand_Update : CommandHandler<CommandSender> {
+    override fun onCommand(sender: CommandSender, commandLabel: String, cmdArg: Array<String>) {
+        val releases = "https://github.com/mituba4154/QuickShop-Reremake/releases"
+        sender.sendMessage(Component.text(releases).clickEvent(ClickEvent.openUrl(releases)))
+    }
 }
