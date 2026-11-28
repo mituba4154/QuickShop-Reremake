@@ -30,7 +30,6 @@
         <repository>https://github.com/mituba4154/QuickShop-Reremake</repository>
         <maven.compiler.release>17</maven.compiler.release>
         <kotlin.version>2.4.21</kotlin.version>
-        <lombok.version>1.18.46</lombok.version>
         <paper.api.version>[26.3.build,26.4-alpha)</paper.api.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
@@ -65,30 +64,6 @@
                 <extensions>true</extensions>
                 <configuration>
                     <jvmTarget>${maven.compiler.release}</jvmTarget>
-                    <compilerPlugins>
-                        <plugin>lombok</plugin>
-                    </compilerPlugins>
-                </configuration>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.jetbrains.kotlin</groupId>
-                        <artifactId>kotlin-maven-lombok</artifactId>
-                        <version>${kotlin.version}</version>
-                    </dependency>
-                </dependencies>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.15.0</version>
-                <configuration>
-                    <annotationProcessorPaths>
-                        <path>
-                            <groupId>org.projectlombok</groupId>
-                            <artifactId>lombok</artifactId>
-                            <version>${lombok.version}</version>
-                        </path>
-                    </annotationProcessorPaths>
                 </configuration>
             </plugin>
             <plugin>
@@ -102,33 +77,8 @@
                     <createTestSourcesJar>false</createTestSourcesJar>
                     <relocations>
                         <relocation>
-                            <pattern>com.google.errorprone.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.google.errorprone.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.checkerframework.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.checkerframework.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.apache.commons.lang3.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.apache.commons.lang3.</shadedPattern>
-                        </relocation>
-                        <relocation>
                             <pattern>org.objectweb.asm.</pattern>
                             <shadedPattern>org.maxgamer.quickshop.shade.org.objectweb.asm.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.slf4j.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.slf4j.slf4j.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>net.minidev.json.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.net.minidev.json.minidev.json.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.fasterxml.jackson.core.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.fasterxml.jackson.jackson.core.
-                            </shadedPattern>
                         </relocation>
                     </relocations>
                     <transformers>
@@ -315,11 +265,6 @@
             <version>${kotlin.version}</version>
         </dependency>
         <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-compress</artifactId>
-            <version>1.28.0</version>
-        </dependency>
-        <dependency>
             <groupId>com.griefcraft.lwc</groupId>
             <artifactId>LWCX</artifactId>
             <version>2.2.7</version>
@@ -410,12 +355,6 @@
             <version>4.1.8</version>
             <scope>provided</scope>
         </dependency>
-        <dependency>
-            <groupId>org.projectlombok</groupId>
-            <artifactId>lombok</artifactId>
-            <version>${lombok.version}</version>
-            <scope>provided</scope>
-        </dependency>
         <!-- https://mvnrepository.com/artifact/org.jetbrains/annotations -->
         <dependency>
             <groupId>org.jetbrains</groupId>
@@ -479,11 +418,6 @@
             <artifactId>paper-api</artifactId>
             <version>${paper.api.version}</version>
             <scope>provided</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-lang3</artifactId>
-            <version>3.12.0</version>
         </dependency>
         <dependency>
             <groupId>me.vagdedes.spartan</groupId>
@@ -563,12 +497,6 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>com.google.inject</groupId>
-            <artifactId>guice</artifactId>
-            <version>5.1.0</version>
-            <scope>provided</scope>
-        </dependency>
-        <dependency>
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>
             <version>9.9.1</version>
@@ -592,20 +520,6 @@
             <scope>system</scope>
             <version>0.1.1.17-PRE-2</version>
             <systemPath>${project.basedir}/lib/TNE-0.1.1.17-PRE-2.jar</systemPath>
-        </dependency>
-        <!-- https://mvnrepository.com/artifact/commons-codec/commons-codec -->
-        <dependency>
-            <groupId>commons-codec</groupId>
-            <artifactId>commons-codec</artifactId>
-            <version>1.15</version>
-            <scope>compile</scope>
-        </dependency>
-        <!-- https://mvnrepository.com/artifact/org.slf4j/slf4j-nop -->
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-nop</artifactId>
-            <version>1.7.32</version>
-            <scope>compile</scope>
         </dependency>
         <!--        <dependency>-->
         <!--            <groupId>com.github.simplix-softworks</groupId>-->
@@ -636,13 +550,6 @@
             <groupId>com.squareup.okhttp3</groupId>
             <artifactId>okhttp</artifactId>
             <version>4.10.0</version>
-            <scope>compile</scope>
-        </dependency>
-        <!-- https://mvnrepository.com/artifact/commons-io/commons-io -->
-        <dependency>
-            <groupId>commons-io</groupId>
-            <artifactId>commons-io</artifactId>
-            <version>2.22.0</version>
             <scope>compile</scope>
         </dependency>
         <dependency>

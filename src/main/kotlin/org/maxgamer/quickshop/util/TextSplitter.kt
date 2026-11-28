@@ -21,7 +21,6 @@ package org.maxgamer.quickshop.util
 
 import net.md_5.bungee.api.chat.BaseComponent
 import net.md_5.bungee.chat.ComponentSerializer
-import org.apache.commons.lang3.StringUtils
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
@@ -41,10 +40,15 @@ object TextSplitter {
         if (!src.contains(HEADER)) {
             return null
         }
-        val base64 = StringUtils.substringBetween(src, HEADER, FOOTER) ?: return null
+        val start = src.indexOf(HEADER) + HEADER.length
+        val end = src.indexOf(FOOTER, start)
+        if (end < 0) {
+            return null
+        }
+        val base64 = src.substring(start, end)
         val components = ComponentSerializer.parse(String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8))
-        val left = StringUtils.substringBefore(src, HEADER)
-        val right = StringUtils.substringAfter(src, FOOTER)
+        val left = src.substringBefore(HEADER)
+        val right = src.substringAfter(FOOTER, "")
         return SpilledString(left, right, components)
     }
 

@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.util
 
-import org.apache.commons.lang3.StringUtils
 import org.bukkit.Bukkit
 import org.bukkit.ChatColor
 import org.bukkit.Material
@@ -170,7 +169,7 @@ object MsgUtil {
         }
         var result: String = raw
         for ((index, arg) in args.withIndex()) {
-            result = StringUtils.replace(result, "{$index}", arg ?: "")
+            result = result.replace("{$index}", arg ?: "")
         }
         return result
     }

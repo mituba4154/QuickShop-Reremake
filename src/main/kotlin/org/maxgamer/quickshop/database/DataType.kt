@@ -1,6 +1,5 @@
 package org.maxgamer.quickshop.database
 
-import org.apache.commons.lang3.Validate
 
 /**
  * 列の型定義。Java 版と同じく公開フィールドと getter の両方を提供する。
@@ -48,7 +47,7 @@ class DataType {
     private companion object {
         fun checkLength(length: Int?): Int? {
             if (length != null) {
-                Validate.isTrue(length > 1, "Field length cannot be negative or zero.")
+                require(length > 1) { "Field length cannot be negative or zero." }
             }
             return length
         }

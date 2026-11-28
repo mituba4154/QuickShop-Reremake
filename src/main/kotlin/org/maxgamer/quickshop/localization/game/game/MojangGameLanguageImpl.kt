@@ -20,7 +20,6 @@
 package org.maxgamer.quickshop.localization.game.game
 
 import com.google.gson.JsonObject
-import org.apache.commons.codec.digest.DigestUtils
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.configuration.file.YamlConfiguration
@@ -210,7 +209,7 @@ class MojangGameLanguageImpl(plugin: QuickShop, languageCode: String) : BukkitGa
             if (languageCode == cacheCode && cacheSha1 != null && MojangAPI.ResourcesAPI.isAssetHash(cacheSha1)) {
                 val cachedFile = cacheFileOf(cacheSha1)
                 //Check if file broken
-                if (Files.exists(cachedFile) && Files.newInputStream(cachedFile).use { DigestUtils.sha1Hex(it) } == cacheSha1) {
+                if (Files.exists(cachedFile) && sha1Hex(Files.readAllBytes(cachedFile)) == cacheSha1) {
                     Util.debugLog("MojangAPI in-game translation digest check passed.")
                     if (cacheVersion == Bukkit.getMinecraftVersion()) {
                         isLatest = true
@@ -249,7 +248,7 @@ class MojangGameLanguageImpl(plugin: QuickShop, languageCode: String) : BukkitGa
                 )
             )
 
-            val indexSha1Hex = DigestUtils.sha1Hex(assetsFileData.content)
+            val indexSha1Hex = sha1Hex(assetsFileData.content.toByteArray(StandardCharsets.UTF_8))
             if (assetsFileData.sha1 != indexSha1Hex) {
                 Util.debugLog(MsgUtil.fillArgs("File hashing equals failed! excepted:[{0}], file:[{1}]", assetsFileData.sha1, indexSha1Hex))
                 plugin.logger.warning("Failed to update game assets from MojangAPI server because the file seems invalid, please try again later.")
@@ -281,7 +280,7 @@ class MojangGameLanguageImpl(plugin: QuickShop, languageCode: String) : BukkitGa
                 return null
             }
             val languageJson = langContent.toByteArray(StandardCharsets.UTF_8)
-            if (langHash != DigestUtils.sha1Hex(languageJson)) {
+            if (langHash != sha1Hex(languageJson)) {
                 plugin.logger.warning("Discarding game language assets with a mismatched SHA-1 digest.")
                 return null
             }
@@ -322,5 +321,9 @@ class MojangGameLanguageImpl(plugin: QuickShop, languageCode: String) : BukkitGa
 
     private companion object {
         val isTaskRunning = AtomicBoolean(false)
+
+        /** SHA-1 の16進表現（Mojang のアセットハッシュと比較する） */
+        fun sha1Hex(data: ByteArray): String =
+            java.security.MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) }
     }
 }

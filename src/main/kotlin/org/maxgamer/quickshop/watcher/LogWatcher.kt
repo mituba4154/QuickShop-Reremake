@@ -19,8 +19,6 @@
 
 package org.maxgamer.quickshop.watcher
 
-import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
-import org.apache.commons.compress.compressors.gzip.GzipParameters
 import org.maxgamer.quickshop.QuickShop
 import java.io.BufferedOutputStream
 import java.io.File
@@ -36,6 +34,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.logging.Level
+import java.util.zip.GZIPOutputStream
 
 /**
  * qs.log への書き込み。ログはどのスレッドからでも積め、[run] でまとめて書き出す。
@@ -71,8 +70,7 @@ class LogWatcher(plugin: QuickShop, log: File) : Runnable, AutoCloseable {
             index++
         } while (Files.exists(targetPath))
         Files.createFile(targetPath)
-        val parameters = GzipParameters().apply { filename = log.name }
-        GzipCompressorOutputStream(BufferedOutputStream(FileOutputStream(targetPath.toFile())), parameters).use { output ->
+        GZIPOutputStream(BufferedOutputStream(FileOutputStream(targetPath.toFile()))).use { output ->
             Files.copy(log.toPath(), output)
             output.finish()
             if (log.delete()) {
