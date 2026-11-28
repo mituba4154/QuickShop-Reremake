@@ -20,6 +20,7 @@
 package org.maxgamer.quickshop.shop;
 
 import lombok.ToString;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
@@ -135,9 +136,14 @@ public class RealDisplayItem extends AbstractDisplayItem {
             Util.debugLog("Ignore the Item removing because the Item is already gone or it's a left shop.");
             return;
         }
-        this.item.remove();
+        Item display = this.item;
         this.item = null;
         this.guardedIstack = null;
+        if (Bukkit.isOwnedByCurrentRegion(display)) {
+            display.remove();
+        } else if (PLUGIN.isEnabled()) {
+            display.getScheduler().run(PLUGIN, task -> display.remove(), null);
+        }
         ShopDisplayItemDespawnEvent shopDisplayItemDespawnEvent = new ShopDisplayItemDespawnEvent(
                 shop, originalItemStack, DisplayType.REALITEM);
         PLUGIN.getServer().getPluginManager().callEvent(shopDisplayItemDespawnEvent);
