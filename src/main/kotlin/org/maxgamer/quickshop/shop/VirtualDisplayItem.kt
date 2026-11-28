@@ -172,6 +172,10 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
         @JvmStatic
         fun unload() {
             HandlerList.unregisterAll(this)
+            // 停止時に所有リージョン外でアンロードされなかった表示も、パケット送信だけなのでここで破棄する
+            for (display in displays.values.flatten()) {
+                runCatching { display.remove() }
+            }
             displays.clear()
         }
 

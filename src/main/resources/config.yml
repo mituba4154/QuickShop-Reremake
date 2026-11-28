@@ -123,16 +123,8 @@ send-display-item-protection-alert: false
 #Allow QuickShop to send alerts when someone tries to steal from a shop.
 send-shop-protection-alert: false
 
-#Still WIP
-server-platform: 0
-
 #Use caching to find shops to optimize performance if possible.
 use-caching: true
-
-#Select which chat system QuickShop should use.
-#0=BungeeChat (Spigot default)
-#1=Adventure (Removed In Current Version)
-chat-type: 0
 
 #Mysql Database settings.
 database:
