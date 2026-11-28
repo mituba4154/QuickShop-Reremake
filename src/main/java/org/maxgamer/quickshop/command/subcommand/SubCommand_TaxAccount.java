@@ -46,6 +46,10 @@ public class SubCommand_TaxAccount implements CommandHandler<Player> {
             final Block b = bIt.next();
             final Shop shop = plugin.getShopManager().getShop(b.getLocation());
             if (shop != null) {
+                if (!Util.canManageShop(sender, shop, "quickshop.other.taxaccount")) {
+                    plugin.text().of(sender, "no-permission").send();
+                    return;
+                }
                 if (cmdArg.length < 1) {
                     shop.setTaxAccount(null);
                     plugin.text().of(sender, "taxaccount-unset").send();

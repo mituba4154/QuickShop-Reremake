@@ -178,7 +178,10 @@ permissions:
     description: Allows a staff member to change the item amount per trade of someone else's shop.
     default: op
   quickshop.setowner:
-    description: Allows a staff member to change the owner of any shop.
+    description: Allows a staff member to use /qs setowner.
+    default: op
+  quickshop.other.setowner:
+    description: Allows a staff member to change the owner of someone else's shop.
     default: op
   quickshop.staff:
     description: Allows a shop owner to manage their shop staff.

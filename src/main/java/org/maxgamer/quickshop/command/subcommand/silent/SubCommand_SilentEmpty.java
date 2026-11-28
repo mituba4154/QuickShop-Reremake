@@ -37,6 +37,10 @@ public class SubCommand_SilentEmpty extends SubCommand_SilentBase {
 
     @Override
     protected void doSilentCommand(Player sender, @NotNull Shop shop, @NotNull String[] cmdArg) {
+        if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+            plugin.text().of(sender, "no-permission").send();
+            return;
+        }
         if (!(shop instanceof ContainerShop)) {
             plugin.text().of(sender, "not-looking-at-shop").send();
             return;

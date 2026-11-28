@@ -28,6 +28,7 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.util.PlayerFinder;
+import org.maxgamer.quickshop.util.Util;
 
 import java.util.Collections;
 import java.util.List;
@@ -57,6 +58,10 @@ public class SubCommand_SetOwner implements CommandHandler<Player> {
                 continue;
             }
 
+            if (!Util.canManageShop(sender, shop, "quickshop.other.setowner")) {
+                plugin.text().of(sender, "no-permission").send();
+                return;
+            }
             final PlayerFinder.PlayerProfile newShopOwnerProfile = PlayerFinder.findPlayerProfileByName(cmdArg[0], false, plugin.isIncludeOfflinePlayer());
             if (newShopOwnerProfile == null) {
                 plugin.text().of(sender, "unknown-player").send();

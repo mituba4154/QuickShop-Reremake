@@ -29,6 +29,7 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.shop.ContainerShop;
+import org.maxgamer.quickshop.util.Util;
 
 @AllArgsConstructor
 public class SubCommand_Empty implements CommandHandler<Player> {
@@ -47,6 +48,10 @@ public class SubCommand_Empty implements CommandHandler<Player> {
                 continue;
             }
 
+            if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+                plugin.text().of(sender, "no-permission").send();
+                return;
+            }
             if (shop instanceof ContainerShop) {
                 final ContainerShop cs = (ContainerShop) shop;
                 final Inventory inventory = cs.getInventory();
@@ -55,7 +60,7 @@ public class SubCommand_Empty implements CommandHandler<Player> {
                     return;
                 }
 
-                cs.getInventory().clear();
+                inventory.clear();
                 plugin.text().of(sender, "empty-success").send();
             } else {
                 plugin.text().of(sender, "not-looking-at-shop").send();

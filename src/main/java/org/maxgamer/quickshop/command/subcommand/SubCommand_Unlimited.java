@@ -28,6 +28,7 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.shop.SimpleShopManager;
+import org.maxgamer.quickshop.util.Util;
 
 @AllArgsConstructor
 public class SubCommand_Unlimited implements CommandHandler<Player> {
@@ -43,6 +44,10 @@ public class SubCommand_Unlimited implements CommandHandler<Player> {
             final Shop shop = plugin.getShopManager().getShop(b.getLocation());
             if (shop == null) {
                 continue;
+            }
+            if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+                plugin.text().of(sender, "no-permission").send();
+                return;
             }
             shop.setUnlimited(!shop.isUnlimited());
             shop.update();

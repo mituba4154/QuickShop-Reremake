@@ -27,6 +27,7 @@ import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
+import org.maxgamer.quickshop.util.Util;
 
 @AllArgsConstructor
 public class SubCommand_AlwaysCounting implements CommandHandler<Player> {
@@ -41,6 +42,10 @@ public class SubCommand_AlwaysCounting implements CommandHandler<Player> {
             final Block b = bIt.next();
             final Shop shop = plugin.getShopManager().getShop(b.getLocation());
             if (shop != null) {
+                if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+                    plugin.text().of(sender, "no-permission").send();
+                    return;
+                }
                 shop.setAlwaysCountingContainer(!shop.isAlwaysCountingContainer());
                 shop.update();
                 if (shop.isAlwaysCountingContainer()) {

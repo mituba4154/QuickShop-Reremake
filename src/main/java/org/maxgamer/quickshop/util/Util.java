@@ -1504,6 +1504,11 @@ public class Util {
         }
     }
 
+    public static boolean canManageShop(@NotNull Player player, @NotNull Shop shop, @NotNull String permission) {
+        return shop.getModerator().isModerator(player.getUniqueId())
+                || QuickShop.getPermissionManager().hasPermission(player, permission);
+    }
+
     public static void mainThreadRun(@NotNull Runnable runnable) {
         if (Bukkit.isPrimaryThread()) {
             runnable.run();

@@ -464,11 +464,10 @@ public class MsgUtil {
      * @param shop   Target shop
      */
     public static void sendControlPanelInfo(@NotNull CommandSender sender, @NotNull Shop shop) {
-        if ((sender instanceof Player)
-                && !QuickShop.getPermissionManager().hasPermission(sender, "quickshop.use")
-                && (shop.getOwner().equals(((Player) sender).getUniqueId()) || !QuickShop.getPermissionManager().hasPermission(sender, "quickshop.other.control"))
-                && !InteractUtil.check(InteractUtil.Action.CONTROL, ((Player) sender).isSneaking())) {
-
+        if (!(sender instanceof Player player)
+                || !QuickShop.getPermissionManager().hasPermission(player, "quickshop.use")
+                || (!shop.getOwner().equals(player.getUniqueId())
+                    && !QuickShop.getPermissionManager().hasPermission(player, "quickshop.other.control"))) {
             return;
         }
         if (Util.fireCancellableEvent(new ShopControlPanelOpenEvent(shop, sender))) {
@@ -596,8 +595,7 @@ public class MsgUtil {
         }
         String title = plugin.text().of(sender, "controlpanel.infomation").forLocale();
         Runnable fallback = () -> printControlPanel(sender, title, options);
-        if (!(sender instanceof Player player)
-                || !plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
+        if (!plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
                 || !NegiShopInventory.openControls(plugin, player, shop, title, options, fallback)) {
             fallback.run();
         }

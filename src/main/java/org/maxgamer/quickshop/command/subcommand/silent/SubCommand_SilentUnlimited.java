@@ -25,6 +25,7 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.shop.SimpleShopManager;
 import org.maxgamer.quickshop.util.MsgUtil;
+import org.maxgamer.quickshop.util.Util;
 
 public class SubCommand_SilentUnlimited extends SubCommand_SilentBase {
 
@@ -34,6 +35,10 @@ public class SubCommand_SilentUnlimited extends SubCommand_SilentBase {
 
     @Override
     protected void doSilentCommand(Player sender, @NotNull Shop shop, @NotNull String[] cmdArg) {
+        if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+            plugin.text().of(sender, "no-permission").send();
+            return;
+        }
         shop.setUnlimited(!shop.isUnlimited());
         shop.update();
         MsgUtil.sendControlPanelInfo(sender, shop);

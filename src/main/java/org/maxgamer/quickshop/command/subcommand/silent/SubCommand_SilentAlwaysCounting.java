@@ -24,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.util.MsgUtil;
+import org.maxgamer.quickshop.util.Util;
 
 public class SubCommand_SilentAlwaysCounting extends SubCommand_SilentBase {
 
@@ -33,6 +34,10 @@ public class SubCommand_SilentAlwaysCounting extends SubCommand_SilentBase {
 
     @Override
     protected void doSilentCommand(Player sender, @NotNull Shop shop, @NotNull String[] cmdArg) {
+        if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+            plugin.text().of(sender, "no-permission").send();
+            return;
+        }
         shop.setAlwaysCountingContainer(!shop.isAlwaysCountingContainer());
         shop.update();
         MsgUtil.sendControlPanelInfo(sender, shop);

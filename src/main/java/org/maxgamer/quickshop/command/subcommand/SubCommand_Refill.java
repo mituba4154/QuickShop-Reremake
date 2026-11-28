@@ -28,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
+import org.maxgamer.quickshop.util.Util;
 
 import java.util.Collections;
 import java.util.List;
@@ -57,6 +58,10 @@ public class SubCommand_Refill implements CommandHandler<Player> {
             final Shop shop = plugin.getShopManager().getShop(b.getLocation());
             if (shop == null) {
                 continue;
+            }
+            if (!Util.canManageShop(sender, shop, "quickshop.other.control")) {
+                plugin.text().of(sender, "no-permission").send();
+                return;
             }
             if (StringUtils.isNumeric(cmdArg[0])) {
                 add = Integer.parseInt(cmdArg[0]);
