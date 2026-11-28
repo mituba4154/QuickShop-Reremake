@@ -21,6 +21,10 @@ NotLikeMe with more features, bug fixes and other improvements.
 QuickShop-Reremake is made by PotatoCraft Studio
 from [KaiKikuchi's QuickShop upstream repository](https://github.com/KaiKikuchi/QuickShop).
 
+This repository is a further fork of QuickShop-Reremake, focusing on Kotlin migration, native Folia support, modern Paper APIs, PacketEvents, and NegiLib integration.
+
+本リポジトリは QuickShop-Reremake をさらにフォークした派生プロジェクトである。Kotlin への移行、Folia へのネイティブ対応、Paper 公式 API への移行、PacketEvents および NegiLib との統合を主な目的とする。
+
 ## Support
 
 | <a href="https://discord.gg/bfefw2E"/> <img src="/.github/icons/Discord.svg" width="100" height="100" />| <a href="https://github.com/PotatoCraft-Studio/QuickShop-Reremake/issues"><img src="/.github/icons/Github.png" width="100" height="100" />|
@@ -67,6 +71,8 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 
 ## Maven
 
+The coordinates below are for the upstream project. Build this fork using the Maven command under [Fork development](#fork-development--このフォークの開発状況).
+
 ```XML
 
 <repository>
@@ -92,7 +98,7 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 
 - Build with `mvn -Dmaven.test.skip=true clean package`. The plugin is `target/QuickShop.jar`.
 - Place the JAR in the server's `plugins/` directory. The default economy configuration uses Vault and a Vault-compatible economy provider.
-- Install PacketEvents for virtual item displays. NegiLib Runtime is optional and provides inventory screens for creation, trades, and management on Java and Bedrock clients. QuickShop links to the public NegiLib API 1.22. Client-side operation still needs verification.
+- Install NegiLib Runtime with support for the public NegiLib API 1.22 and its inventory renderer. It is required at startup and provides the inventory UI for Java and Bedrock clients. Install PacketEvents to enable virtual item displays. Client-side operation and the supported version range of the required Runtime still need verification.
 - The Java-to-Kotlin migration is in progress. QuickShop uses public Paper and Adventure APIs for sign text and item hover text. The build no longer needs helper or NBTAPI.
 - Keep a copy of the existing QuickShop data directory before upgrading. The database and item formats are retained, with migration verification pending.
 - The original authors and contributors retain their attribution. See the [GPL license](LICENSE) and [upstream project](https://github.com/PotatoCraft-Studio/QuickShop-Reremake).
@@ -101,7 +107,7 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 
 - Maven で `mvn -Dmaven.test.skip=true clean package` を実行する。生成物は `target/QuickShop.jar`。
 - JAR をサーバーの `plugins/` に置く。既定の経済設定では Vault と対応する経済プラグインを使う。
-- 仮想アイテム表示には PacketEvents を使う。NegiLib Runtime を導入すると、Java Edition と Bedrock Edition の両方に、ショップ作成・取引・管理のインベントリ画面を指定する。QuickShop は NegiLib API 1.22 を参照する。実クライアントでの操作は未検証。
+- 起動には、公開 NegiLib API 1.22 とインベントリ描画に対応する NegiLib Runtime が必要。Java Edition と Bedrock Edition の両方でインベントリ UI を使う。仮想アイテム表示には PacketEvents を導入する。実クライアントでの操作と、必須 Runtime が対応するバージョンの範囲は未検証。
 - Kotlin への移行は進行中。看板とアイテムのホバー表示には Paper・Adventure の公開 API を使う。helper と NBTAPI への依存は廃止した。
 - 既存環境から更新する場合、QuickShop のデータディレクトリを退避してから JAR を差し替える。保存形式は維持している。旧データを使った移行確認は未実施。
 - 上流開発者と貢献者への帰属を維持し、GPL の条件を継承する。 [ライセンス](LICENSE) [フォーク元](https://github.com/PotatoCraft-Studio/QuickShop-Reremake)

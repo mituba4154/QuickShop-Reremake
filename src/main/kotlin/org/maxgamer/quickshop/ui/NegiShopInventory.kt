@@ -10,6 +10,9 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.BlockIterator
 import org.mituba01.negilib.api.NegiLib
+import org.mituba01.negilib.api.NegiLibApiVersion
+import org.mituba01.negilib.api.NegiLibService
+import org.mituba01.negilib.api.capability.UiCapability
 import org.mituba01.negilib.api.interaction.CloseReason
 import org.mituba01.negilib.api.interaction.UiInteraction
 import org.mituba01.negilib.api.interaction.UiSessionListener
@@ -45,15 +48,29 @@ object NegiShopInventory {
     private const val argumentField = "argument"
     private val legacyText = LegacyComponentSerializer.legacySection()
 
-    @JvmStatic
-    fun isAvailable(): Boolean = NegiLib.service(1, 0).isPresent
+    @Volatile
+    private var service: NegiLibService? = null
 
     @JvmStatic
-    fun closeSessions() {
-        NegiLib.service(1, 0).ifPresent {
-            it.closeForDocument(tradeDocument, CloseReason.PLUGIN_DISABLE)
-            it.closeForDocument(createDocument, CloseReason.PLUGIN_DISABLE)
-            it.closeForDocument(controlDocument, CloseReason.PLUGIN_DISABLE)
+    fun initialize() {
+        val provider = NegiLib.service(NegiLibApiVersion.MAJOR, NegiLibApiVersion.MINOR)
+            .orElseThrow { IllegalStateException("NegiLib did not register a compatible UI service.") }
+        check(provider.serverCapabilities().has(UiCapability.INVENTORY)) {
+            "The NegiLib UI service does not support the inventory renderer."
+        }
+        service = provider
+    }
+
+    @JvmStatic
+    fun closeSessions(plugin: QuickShop) {
+        val provider = service ?: return
+        service = null
+        for (document in listOf(tradeDocument, createDocument, controlDocument)) {
+            try {
+                provider.closeForDocument(document, CloseReason.PLUGIN_DISABLE)
+            } catch (failure: RuntimeException) {
+                plugin.logger.log(Level.WARNING, "Could not close NegiLib sessions for $document", failure)
+            }
         }
     }
 
@@ -226,7 +243,7 @@ object NegiShopInventory {
         fallback: Runnable,
         operation: (UiInteraction) -> Runnable?
     ): Boolean {
-        val service = NegiLib.service(1, 0).orElse(null) ?: return false
+        val service = service ?: return false
         val playerId = player.uniqueId
         val resolved = AtomicBoolean()
         val listener = object : UiSessionListener {

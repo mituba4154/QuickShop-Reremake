@@ -40,6 +40,8 @@ authors:
   - efekurbann
   - tdiant
 description: Economy Shops plugin
+depend:
+  - NegiLib
 softdepend:
   - Vault
   - Reserve
@@ -58,7 +60,6 @@ softdepend:
   - WorldGuard
   - Factions
   - packetevents
-  - NegiLib
   - LWC
   - BlocksHub
   - Lands

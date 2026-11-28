@@ -172,6 +172,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
      * The shop limites.
      */
     private final ConfigProvider configProvider = new ConfigProvider(this, new File(getDataFolder(), "config.yml"));
+    private boolean negiInitialized;
     private final List<ScheduledTask> timerTaskList = new ArrayList<>(3);
     @Getter
     private final ReloadManager reloadManager = new ReloadManager();
@@ -664,8 +665,9 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     @Override
     public final void onDisable() {
         getLogger().info("QuickShop is finishing remaining work, this may need a while...");
-        if (getServer().getPluginManager().isPluginEnabled("NegiLib")) {
-            NegiShopInventory.closeSessions();
+        if (negiInitialized) {
+            negiInitialized = false;
+            NegiShopInventory.closeSessions(this);
         }
         if (this.integrationHelper != null) {
             this.integrationHelper.callIntegrationsUnload(IntegrateStage.onUnloadBegin);
@@ -831,6 +833,15 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
             } catch (Throwable ignored) {
             }
         }
+        try {
+            NegiShopInventory.initialize();
+            negiInitialized = true;
+        } catch (RuntimeException | LinkageError failure) {
+            getLogger().log(Level.SEVERE, "QuickShop needs NegiLib API 1.22 and a registered inventory UI service.", failure);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        getLogger().info("NegiLib inventory UI is ready.");
         Timer enableTimer = new Timer(true);
         this.integrationHelper.callIntegrationsLoad(IntegrateStage.onEnableBegin);
 
@@ -862,9 +873,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
 
         /* Load 3rd party supports */
         load3rdParty();
-        if (getServer().getPluginManager().isPluginEnabled("NegiLib") && NegiShopInventory.isAvailable()) {
-            getLogger().info("NegiLib inventory UI is ready.");
-        }
 
         //Load the database
         setupDBonEnableding = true;
