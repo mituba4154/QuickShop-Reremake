@@ -1,4 +1,10 @@
 {
+  "inventory-ui": {
+    "amount": "Quantity (up to {0})",
+    "buy": "Buy",
+    "sell": "Sell",
+    "invalid-amount": "Enter a positive whole number."
+  },
   "_comment": "Hi translator! If you're editing this on GitHub or through the source code should you go to https://crowdin.com/project/quickshop-reremake instead.",
   "file-test": "This is a test text file. We use it to test if the messages.json file is broken. You can fill it with any easter eggs you like :)",
   "translation-author": "Translator: Ghost_chu, Andre_601",

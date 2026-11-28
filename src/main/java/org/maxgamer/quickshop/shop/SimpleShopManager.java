@@ -490,23 +490,21 @@ public class SimpleShopManager implements ShopManager, Reloadable {
 
     @Override
     public void handleChat(@NotNull Player p, @NotNull String msg) {
-        if (!plugin.getShopManager().getActions().containsKey(p.getUniqueId())) {
-            return;
+        Info info = actions.get(p.getUniqueId());
+        if (info != null) {
+            handleActionInput(p, info, msg);
         }
-        String message = net.md_5.bungee.api.ChatColor.stripColor(msg);
-        message = ChatColor.stripColor(message);
-        QSHandleChatEvent qsHandleChatEvent = new QSHandleChatEvent(p, message);
-        qsHandleChatEvent.callEvent();
-        message = qsHandleChatEvent.getMessage();
-        // Use from the main thread, because Bukkit hates life
-        String finalMessage = message;
+    }
+
+    public void handleActionInput(@NotNull Player p, @NotNull Info info, @NotNull String input) {
+        String message = ChatColor.stripColor(net.md_5.bungee.api.ChatColor.stripColor(input));
+        QSHandleChatEvent event = new QSHandleChatEvent(p, message);
+        event.callEvent();
+        String finalMessage = event.getMessage();
 
         Util.mainThreadRun(() -> {
-            Map<UUID, Info> actions = getActions();
-            // They wanted to do something.
-            Info info = actions.remove(p.getUniqueId());
-            if (info == null) {
-                return; // multithreaded means this can happen
+            if (!p.isOnline() || !actions.remove(p.getUniqueId(), info)) {
+                return;
             }
             if (info.getLocation().getWorld() != p.getLocation().getWorld()
                     || info.getLocation().distanceSquared(p.getLocation()) > 25) {
@@ -1348,6 +1346,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
 
     private void actionTrade(@NotNull Player p, Info info, @NotNull String message) {
         Util.ensureThread(false);
+        if (!QuickShop.getPermissionManager().hasPermission(p, "quickshop.use")) {
+            plugin.text().of(p, "no-permission").send();
+            return;
+        }
         if (plugin.getEconomy() == null) {
             MsgUtil.sendDirectMessage(p, "Error: Economy system not loaded, type /qs main command to get details.");
             return;

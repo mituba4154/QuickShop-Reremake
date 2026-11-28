@@ -1,4 +1,10 @@
 {
+  "inventory-ui": {
+    "amount": "数量（最大 {0}）",
+    "buy": "購入する",
+    "sell": "売却する",
+    "invalid-amount": "1 以上の整数を入力してください。"
+  },
   "_comment": "翻訳者さんこんにちは！Githubから、もしくはコードソースから編集している場合は、https://crowdin.com/project/quickshop-reremakeにアクセスしてください。",
   "file-test": "これはテスト用のファイルです。私たちはこれを使って、messages.jsonは壊れていないかをチェックします。ここに好きなイースターエッグを挿入してもいいですよ:)",
   "translation-author": "翻訳者: Ghost_chu, Andre_601",

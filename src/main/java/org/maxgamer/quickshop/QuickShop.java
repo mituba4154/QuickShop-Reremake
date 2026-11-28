@@ -101,6 +101,7 @@ import org.maxgamer.quickshop.shop.ShopLoader;
 import org.maxgamer.quickshop.shop.ShopPurger;
 import org.maxgamer.quickshop.shop.SimpleShopManager;
 import org.maxgamer.quickshop.shop.VirtualDisplayItem;
+import org.maxgamer.quickshop.ui.NegiShopInventory;
 import org.maxgamer.quickshop.util.GameVersion;
 import org.maxgamer.quickshop.util.HttpUtil;
 import org.maxgamer.quickshop.util.JsonUtil;
@@ -706,6 +707,9 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     @Override
     public final void onDisable() {
         getLogger().info("QuickShop is finishing remaining work, this may need a while...");
+        if (getServer().getPluginManager().isPluginEnabled("NegiLib")) {
+            NegiShopInventory.closeTradeSessions();
+        }
         if (this.integrationHelper != null) {
             this.integrationHelper.callIntegrationsUnload(IntegrateStage.onUnloadBegin);
         }
@@ -955,6 +959,9 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
 
         /* Load 3rd party supports */
         load3rdParty();
+        if (getServer().getPluginManager().isPluginEnabled("NegiLib") && NegiShopInventory.isAvailable()) {
+            getLogger().info("NegiLib inventory UI is ready.");
+        }
 
         //Load the database
         setupDBonEnableding = true;

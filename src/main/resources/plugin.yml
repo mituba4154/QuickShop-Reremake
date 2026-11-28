@@ -58,6 +58,7 @@ softdepend:
   - WorldGuard
   - Factions
   - packetevents
+  - NegiLib
   - LWC
   - BlocksHub
   - Lands

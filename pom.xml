@@ -271,6 +271,10 @@
 
     <repositories>
         <repository>
+            <id>negilib-api</id>
+            <url>https://mituba4154.github.io/NegiLib-API/</url>
+        </repository>
+        <repository>
             <id>central</id>
             <url>https://repo.maven.apache.org/maven2</url>
         </repository>
@@ -370,6 +374,12 @@
     </dependencyManagement>
 
     <dependencies>
+        <dependency>
+            <groupId>org.mituba01</groupId>
+            <artifactId>negilib-api</artifactId>
+            <version>1.22</version>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.jetbrains.kotlin</groupId>
             <artifactId>kotlin-stdlib</artifactId>

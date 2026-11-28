@@ -54,6 +54,8 @@ import org.maxgamer.quickshop.api.shop.Info;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.api.shop.ShopAction;
 import org.maxgamer.quickshop.shop.SimpleInfo;
+import org.maxgamer.quickshop.shop.SimpleShopManager;
+import org.maxgamer.quickshop.ui.NegiShopInventory;
 import org.maxgamer.quickshop.util.GameVersion;
 import org.maxgamer.quickshop.util.InteractUtil;
 import org.maxgamer.quickshop.util.MsgUtil;
@@ -235,43 +237,53 @@ public class PlayerListener extends AbstractQSListener {
             }
             shop.onClick();
             this.playClickSound(e.getPlayer());
-            // Text menu
-            plugin.getShopManager().sendShopInfo(p, shop);
             shop.setSignText();
-
-            final AbstractEconomy eco = plugin.getEconomy();
-            final double price = shop.getPrice();
-            final Inventory playerInventory = p.getInventory();
-            final String tradeAllWord = plugin.getConfig().getString("shop.word-for-trade-all-items", "all");
-            if (shop.isSelling()) {
-                if (shop.getRemainingStock() == 0) {
-                    plugin.text().of(p, "purchase-out-of-stock", shop.ownerName()).send();
-                    return;
-                }
-                final double traderBalance = eco.getBalance(p.getUniqueId(), shop.getLocation().getWorld(), shop.getCurrency());
-                int itemAmount = getPlayerCanBuy(shop, traderBalance, price, playerInventory);
-                if (shop.isStackingShop()) {
-                    plugin.text().of(p, "how-many-buy-stack", Integer.toString(shop.getItem().getAmount()), Integer.toString(itemAmount), tradeAllWord).send();
-                } else {
-                    plugin.text().of(p, "how-many-buy", Integer.toString(itemAmount), tradeAllWord).send();
-                }
-            } else {
-                if (shop.getRemainingSpace() == 0) {
-                    plugin.text().of(p, "purchase-out-of-space", shop.ownerName()).send();
-                    return;
-                }
-                final double ownerBalance = eco.getBalance(shop.getOwner(), shop.getLocation().getWorld(), shop.getCurrency());
-                int items = getPlayerCanSell(shop, ownerBalance, price, playerInventory);
-                if (shop.isStackingShop()) {
-                    plugin.text().of(p, "how-many-sell-stack", Integer.toString(shop.getItem().getAmount()), Integer.toString(items), tradeAllWord).send();
-                } else {
-                    plugin.text().of(p, "how-many-sell", Integer.toString(items), tradeAllWord).send();
-                }
+            AbstractEconomy economy = plugin.getEconomy();
+            if (economy == null) {
+                return;
             }
-            // Add the new action
+
+            boolean selling = shop.isSelling();
+            int available = selling ? shop.getRemainingStock() : shop.getRemainingSpace();
+            if (available == 0) {
+                plugin.getShopManager().sendShopInfo(p, shop);
+                plugin.text().of(p, selling ? "purchase-out-of-stock" : "purchase-out-of-space", shop.ownerName()).send();
+                return;
+            }
+
+            double price = shop.getPrice();
+            Location shopLocation = shop.getLocation();
+            double balance = economy.getBalance(selling ? p.getUniqueId() : shop.getOwner(),
+                    shopLocation.getWorld(), shop.getCurrency());
+            int maximum = selling
+                    ? getPlayerCanBuy(shop, balance, price, p.getInventory())
+                    : getPlayerCanSell(shop, balance, price, p.getInventory());
+
             Map<UUID, Info> actions = plugin.getShopManager().getActions();
-            Info info = new SimpleInfo(shop.getLocation(), ShopAction.BUY, null, null, shop, false);
+            Info info = new SimpleInfo(shopLocation, ShopAction.BUY, null, null, shop, false);
             actions.put(p.getUniqueId(), info);
+
+            Shop selected = shop;
+            Runnable fallback = () -> {
+                if (actions.get(p.getUniqueId()) == info) {
+                    sendTradePrompt(p, selected, maximum);
+                }
+            };
+            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
+                    || !plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
+                    || !NegiShopInventory.openTrade(plugin, p, selected, manager.format(price, selected), maximum,
+                    amount -> {
+                        if (manager.getShop(shopLocation) != selected) {
+                            if (actions.remove(p.getUniqueId(), info)) {
+                                plugin.text().of(p, "shop-has-changed").send();
+                            }
+                            return;
+                        }
+                        manager.handleActionInput(p, info, amount);
+                    },
+                    () -> actions.remove(p.getUniqueId(), info), fallback)) {
+                fallback.run();
+            }
         }
         // Handles creating shops
         else if (e.useInteractedBlock() == Event.Result.ALLOW
@@ -338,6 +350,18 @@ public class PlayerListener extends AbstractQSListener {
             if (e.getAction() == Action.RIGHT_CLICK_BLOCK) {
                 e.setUseItemInHand(Event.Result.DENY);
             }
+        }
+    }
+
+    private void sendTradePrompt(Player player, Shop shop, int maximum) {
+        plugin.getShopManager().sendShopInfo(player, shop);
+        String tradeAllWord = plugin.getConfig().getString("shop.word-for-trade-all-items", "all");
+        String key = shop.isSelling() ? "how-many-buy" : "how-many-sell";
+        if (shop.isStackingShop()) {
+            plugin.text().of(player, key + "-stack", Integer.toString(shop.getItem().getAmount()),
+                    Integer.toString(maximum), tradeAllWord).send();
+        } else {
+            plugin.text().of(player, key, Integer.toString(maximum), tradeAllWord).send();
         }
     }
 
