@@ -88,21 +88,15 @@ public class MySQLCore extends AbstractDatabaseCore {
 
     @Override
     synchronized void close() {
-        for (DatabaseConnection databaseConnection : POOL) {
-            if (databaseConnection == null || !databaseConnection.isValid()) {
+        markClosed();
+        for (DatabaseConnection connection : POOL) {
+            if (connection == null) {
                 continue;
             }
-            if (!databaseConnection.isUsing()) {
-                databaseConnection.close();
-            } else {
-                //Wait until the connection is finished
-                try {
-                    Thread.sleep(2000);
-                } catch (InterruptedException ignored) {
-                } finally {
-                    close();
-                }
+            while (connection.isUsing()) {
+                waitForConnection();
             }
+            connection.close();
         }
     }
 
@@ -124,9 +118,7 @@ public class MySQLCore extends AbstractDatabaseCore {
             }
 
         }
-        //If all connection is unusable, wait a moment
-        waitForConnection();
-        return getConnection0();
+        return null;
     }
 
     synchronized private DatabaseConnection genConnection(int index) {

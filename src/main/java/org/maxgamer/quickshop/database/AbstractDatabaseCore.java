@@ -21,10 +21,8 @@ package org.maxgamer.quickshop.database;
 
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
-import java.util.logging.Level;
 
 /**
  * DatabaseCore abstract
@@ -32,29 +30,24 @@ import java.util.logging.Level;
  * @author sandtechnology
  */
 public abstract class AbstractDatabaseCore {
-    private final ReentrantLock lock = new ReentrantLock(true);
-    private final Condition conditionLock = lock.newCondition();
+    private boolean closed;
 
     void waitForConnection() {
-        lock.lock();
         try {
-            conditionLock.await();
+            wait();
         } catch (InterruptedException e) {
-            getPlugin().getLogger().log(Level.SEVERE, "Exception when waiting new database connection", e);
             Thread.currentThread().interrupt();
-        } finally {
-            lock.unlock();
+            throw new IllegalStateException("Interrupted while waiting for a database connection", e);
         }
     }
 
-    void signalForNewConnection() {
-        lock.lock();
-        try {
-            conditionLock.signal();
-        } finally {
-            lock.unlock();
-        }
+    synchronized void signalForNewConnection() {
+        notifyAll();
+    }
 
+    void markClosed() {
+        closed = true;
+        notifyAll();
     }
 
     public String getTablePrefix() {
@@ -73,11 +66,18 @@ public abstract class AbstractDatabaseCore {
      */
     @NotNull
     synchronized DatabaseConnection getConnection() {
-        DatabaseConnection databaseConnection = getConnection0();
-        databaseConnection.markUsing();
-        return databaseConnection;
+        while (!closed) {
+            DatabaseConnection connection = getConnection0();
+            if (connection != null) {
+                connection.markUsing();
+                return connection;
+            }
+            waitForConnection();
+        }
+        throw new IllegalStateException("Database is closed");
     }
 
+    @Nullable
     abstract DatabaseConnection getConnection0();
 
     /**

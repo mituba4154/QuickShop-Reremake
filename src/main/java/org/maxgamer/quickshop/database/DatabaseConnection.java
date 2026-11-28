@@ -45,22 +45,15 @@ public class DatabaseConnection implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
+    public void close() {
+        markUsing();
         try {
-            markUsing();
-            Connection connection = get();
-            if (!connection.isClosed()) {
-                if (!connection.getAutoCommit()) {
-                    connection.commit();
-                }
-                connection.close();
-            }
+            connection.close();
         } catch (SQLException ignored) {
         } finally {
             release();
         }
     }
-
 
     synchronized void markUsing() {
         if (!using) {
@@ -78,16 +71,17 @@ public class DatabaseConnection implements AutoCloseable {
         }
     }
 
-    public synchronized void release() {
-        if (using) {
+    public void release() {
+        synchronized (this) {
+            if (!using) {
+                throw new ConnectionIsNotUsingException();
+            }
             using = false;
-            databaseCore.signalForNewConnection();
-        } else {
-            throw new ConnectionIsNotUsingException();
         }
+        databaseCore.signalForNewConnection();
     }
 
-    public synchronized boolean isUsing() {
+    public boolean isUsing() {
         return using;
     }
 

@@ -43,17 +43,16 @@ public class SQLiteCore extends AbstractDatabaseCore {
 
     @Override
     synchronized void close() {
-        if (!connection.isUsing()) {
-            if (connection != null && !connection.isValid()) {
-                connection.close();
-            }
-        } else {
-            //Wait until the connection is finished
-            waitForConnection();
-            close();
+        markClosed();
+        if (connection == null) {
+            return;
         }
+        while (connection.isUsing()) {
+            waitForConnection();
+        }
+        connection.close();
+        connection = null;
     }
-
 
     @Override
     protected synchronized DatabaseConnection getConnection0() {
@@ -69,9 +68,7 @@ public class SQLiteCore extends AbstractDatabaseCore {
                 return connection = genConnection();
             }
         }
-        //If all connection is unusable, wait a moment
-        waitForConnection();
-        return getConnection0();
+        return null;
     }
 
     @Nullable
