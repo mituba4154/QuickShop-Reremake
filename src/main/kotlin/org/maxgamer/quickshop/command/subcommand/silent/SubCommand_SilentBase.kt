@@ -19,6 +19,7 @@
 
 package org.maxgamer.quickshop.command.subcommand.silent
 
+import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
@@ -48,7 +49,9 @@ abstract class SubCommand_SilentBase(protected val plugin: QuickShop) : CommandH
         } catch (invalid: IllegalArgumentException) {
             return
         }
-        val shop = plugin.shopManager.getShopFromRuntimeRandomUniqueId(uuid)
+        // ショップの有効性確認はブロックを読むので、所有スレッド（Folia ではプレイヤーと同じリージョン）のショップに限る
+        val shop = plugin.shopManager.getShopFromRuntimeRandomUniqueId(uuid, true)
+            ?.takeIf { it.location.isWorldLoaded && Bukkit.isOwnedByCurrentRegion(it.location) && it.isValid }
         if (shop == null) {
             plugin.sendText(sender, "not-looking-at-shop")
             return

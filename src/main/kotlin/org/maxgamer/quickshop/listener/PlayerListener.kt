@@ -329,7 +329,12 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             if (!Util.isLoaded(location)) {
                 return
             }
-            plugin.shopManager.getShopIncludeAttached(location)?.setSignText()
+            // 閉じたコンテナがプレイヤーと別のリージョンにある場合（Folia）は、そのリージョンで看板を更新する
+            Util.mainThreadRun(location) {
+                if (Util.isLoaded(location)) {
+                    plugin.shopManager.getShopIncludeAttached(location)?.setSignText()
+                }
+            }
         } catch (_: NullPointerException) {
             // for strange NPE from spigot API fix
         }

@@ -62,7 +62,13 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
     override fun fixDisplayMoved() {
         Util.ensureThread(false)
         val location = displayLocation ?: return
-        item?.teleport(location)
+        val display = item ?: return
+        // Folia では同期の Entity#teleport が使えないため、非同期テレポートをエンティティの所有スレッドから呼ぶ
+        if (Bukkit.isOwnedByCurrentRegion(display)) {
+            display.teleportAsync(location)
+        } else {
+            display.scheduler.run(PLUGIN, { display.teleportAsync(location) }, null)
+        }
     }
 
     @Deprecated("Use fixDisplayMoved().", ReplaceWith("fixDisplayMoved()"))

@@ -313,7 +313,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      */
     override fun getShop(loc: Location, skipShopableChecking: Boolean): Shop? {
         if (!skipShopableChecking && !Util.isShoppables(loc.block.type)) return null
-        val inChunk = getShops(loc.chunk) ?: return null
+        // Location#getChunk はチャンクを同期読み込みし、所有スレッド外（WorldEdit 等）からは例外になるため座標だけで引く
+        val inChunk = getShops(loc.world.name, loc.blockX shr 4, loc.blockZ shr 4) ?: return null
         // ダブルチェストの座標ずれを避けるためブロック座標に揃える
         val key = loc.clone().apply {
             x = blockX.toDouble()
