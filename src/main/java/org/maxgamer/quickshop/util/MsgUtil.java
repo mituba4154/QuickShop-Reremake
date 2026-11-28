@@ -464,10 +464,10 @@ public class MsgUtil {
      * @param shop   Target shop
      */
     public static void sendControlPanelInfo(@NotNull CommandSender sender, @NotNull Shop shop) {
+        // モデレーター（所有者・スタッフ）でも quickshop.other.control 保持者でもなければ表示しない
         if (!(sender instanceof Player player)
                 || !QuickShop.getPermissionManager().hasPermission(player, "quickshop.use")
-                || (!shop.getOwner().equals(player.getUniqueId())
-                    && !QuickShop.getPermissionManager().hasPermission(player, "quickshop.other.control"))) {
+                || !Util.canManageShop(player, shop, "quickshop.other.control")) {
             return;
         }
         if (Util.fireCancellableEvent(new ShopControlPanelOpenEvent(shop, sender))) {

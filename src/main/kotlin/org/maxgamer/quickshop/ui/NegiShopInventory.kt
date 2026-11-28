@@ -311,10 +311,9 @@ object NegiShopInventory {
         return icon.build()
     }
 
-    private fun canManage(player: Player, shop: Shop): Boolean {
-        val permission = QuickShop.getPermissionManager()
-        return shop.owner == player.uniqueId || permission.hasPermission(player, "quickshop.other.control")
-    }
+    // MsgUtil.sendControlPanelInfo と同じ条件（モデレーターか quickshop.other.control）
+    private fun canManage(player: Player, shop: Shop): Boolean =
+        Util.canManageShop(player, shop, "quickshop.other.control")
 
     private fun targetShop(plugin: QuickShop, player: Player): Shop? {
         val blocks = BlockIterator(player, 10)

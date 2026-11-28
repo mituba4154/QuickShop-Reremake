@@ -30,11 +30,12 @@ import java.util.logging.Level
 
 class SubCommand_Paste(private val plugin: QuickShop) : CommandHandler<CommandSender> {
     override fun onCommand(sender: CommandSender, commandLabel: String, cmdArg: Array<String>) {
-        // レポートはサーバー全体の状態（ワールド・プラグイン・オンラインプレイヤー）を読むのでグローバルリージョンで生成し、
-        // ファイル書き込みだけを非同期で行う
+        // サーバー全体の状態（ワールド・プラグイン・オンラインプレイヤー）はグローバルリージョンで収集し、
+        // DB 全件の集計とファイル書き込みは非同期で行う
         plugin.server.globalRegionScheduler.execute(plugin) {
-            val report = try {
-                Paste(plugin).genNewPaste()
+            val paste = Paste(plugin)
+            val state = try {
+                paste.captureServerState()
             } catch (failure: Exception) {
                 plugin.logger.log(Level.WARNING, "Failed to generate the diagnostic report", failure)
                 sender.sendMessage("Failed to save the diagnostic report. See the server log.")
@@ -42,6 +43,7 @@ class SubCommand_Paste(private val plugin: QuickShop) : CommandHandler<CommandSe
             }
             plugin.server.asyncScheduler.runNow(plugin) {
                 try {
+                    val report = paste.genNewPaste(state, paste.countShopsInDatabase())
                     val directory = Files.createDirectories(plugin.dataFolder.toPath().resolve("paste"))
                     val file = directory.resolve("paste-${UUID.randomUUID()}.txt")
                     Files.writeString(file, report, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)

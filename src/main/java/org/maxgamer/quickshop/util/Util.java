@@ -810,10 +810,9 @@ public class Util {
      * @return Byte array
      */
     public static byte[] inputStream2ByteArray(@NotNull InputStream inputStream) {
-        try {
-            byte[] data = toByteArray(inputStream);
-            inputStream.close();
-            return data;
+        // 例外時もストリームを閉じる
+        try (InputStream in = inputStream) {
+            return toByteArray(in);
         } catch (IOException e) {
             return null;
         }
@@ -1257,13 +1256,12 @@ public class Util {
      */
     @NotNull
     public static String readToString(@NotNull File file) {
-        byte[] filecontent = new byte[(int) file.length()];
-        try (FileInputStream in = new FileInputStream(file)) {
-            in.read(filecontent);
-        } catch (IOException e) {
+        try {
+            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        } catch (IOException | OutOfMemoryError e) {
             plugin.getLogger().log(Level.WARNING, "Failed to read file: " + file, e);
+            return "";
         }
-        return new String(filecontent, StandardCharsets.UTF_8);
     }
 
     /**
@@ -1330,15 +1328,24 @@ public class Util {
             try {
                 writeExportBackup(fileName);
                 plugin.getLogger().info("Shop backup saved to " + fileName);
-            } catch (IOException | SQLException exception) {
+            } catch (IOException | SQLException | RuntimeException exception) {
                 plugin.getLogger().log(Level.WARNING, "Shop backup failed", exception);
             }
         });
     }
 
     public static void writeExportBackup(@NotNull String fileName) throws IOException, SQLException {
+        // データフォルダ直下の単純なファイル名だけを受け付ける（パス区切り・.. による外部書き込みを防ぐ）
+        Path dataFolder = plugin.getDataFolder().toPath().toAbsolutePath().normalize();
+        Path name = Path.of(fileName).getFileName();
+        if (fileName.isBlank() || name == null || !name.toString().equals(fileName) || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IOException("Invalid backup file name: " + fileName);
+        }
+        Path file = dataFolder.resolve(name).normalize();
+        if (!dataFolder.equals(file.getParent())) {
+            throw new IOException("Invalid backup file name: " + fileName);
+        }
         var shops = plugin.getShopLoader().readOriginShopsInDatabase();
-        Path file = plugin.getDataFolder().toPath().resolve(fileName);
         if (Files.exists(file)) {
             Files.move(file, file.resolveSibling(file.getFileName() + "." + UUID.randomUUID()));
         }
