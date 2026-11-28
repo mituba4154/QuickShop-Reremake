@@ -20,12 +20,12 @@
 package org.maxgamer.quickshop.shop;
 
 import com.lishid.openinv.IOpenInv;
-import de.tr7zw.nbtapi.NBTCompound;
-import de.tr7zw.nbtapi.NBTList;
-import de.tr7zw.nbtapi.NBTTileEntity;
 import lombok.EqualsAndHashCode;
-import me.lucko.helper.serialize.BlockPosition;
+import org.maxgamer.quickshop.api.shop.BlockPosition;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.chat.ComponentSerializer;
+import org.bukkit.block.sign.SignSide;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -81,7 +81,6 @@ import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.logging.container.ShopRemoveLog;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +89,6 @@ import java.util.UUID;
 import java.util.logging.Level;
 
 import static org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.fromLegacyText;
-import static org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.toLegacyText;
 
 /**
  * ChestShop core
@@ -805,20 +803,10 @@ public class ContainerShop implements Shop {
         if (plugin.getConfig().getBoolean("shop.force-use-item-original-name") || !this.getItem().hasItemMeta() || !this.getItem().getItemMeta().hasDisplayName()) {
             String left = plugin.text().of("signs.item-left").forLocale();
             String right = plugin.text().of("signs.item-right").forLocale();
-            if (plugin.getNbtapi() == null) {
-                // NBTAPI not installed
-                lines.add(new ComponentPackage(new BungeeQuickChat.BungeeComponentBuilder()
-                        .appendLegacy(left, Util.getItemStackName(getItem()), right)
-                        .create()));
-            } else {
-                // NBTAPI installed
-                String itemName = Util.getItemCustomName(getItem());
-                BaseComponent[] itemComponents = itemName == null ? Util.getTranslateComponentForItem(getItem()) : fromLegacyText(itemName);
-                lines.add(new ComponentPackage(new BungeeQuickChat.BungeeComponentBuilder()
-                        .appendLegacyAndItem(left,
-                                itemComponents, right)
-                        .create()));
-            }
+            String itemName = Util.getItemCustomName(getItem());
+            BaseComponent[] name = itemName == null ? Util.getTranslateComponentForItem(getItem()) : fromLegacyText(itemName);
+            lines.add(new ComponentPackage(new BungeeQuickChat.BungeeComponentBuilder()
+                    .appendLegacyAndItem(left, name, right).create()));
         } else {
             lines.add(new ComponentPackage(new BungeeQuickChat.BungeeComponentBuilder().appendLegacy(plugin.text().of("signs.item-left").forLocale()
                     , Util.getItemStackName(getItem()), plugin.text().of("signs.item-right").forLocale()).create()));
@@ -848,59 +836,16 @@ public class ContainerShop implements Shop {
         Util.ensureThread(false);
         List<Sign> signs = this.getSigns();
         for (Sign sign : signs) {
-            if (this.plugin.getNbtapi() != null) {
-                NBTTileEntity tileSign = new NBTTileEntity(sign);
-                try {
-                    if (plugin.getGameVersion().ordinal() >= GameVersion.v1_20_R1.ordinal()) {
-                        NBTCompound frontNBTCompound = tileSign.getCompound("front_text");
-                        if (frontNBTCompound == null) {
-                            // It should never run into there, but just in case
-                            sign.getSide(Side.FRONT).setLine(0, "[Fix]");
-                            sign.update(true);
-                            frontNBTCompound = tileSign.getCompound("front_text");
-                        }
-                        if (frontNBTCompound == null) {
-                            throw new IllegalStateException("Sign NBT structure seems changed/broken! original dump:" + tileSign);
-                        }
-                        NBTList<String> messageNBTList = frontNBTCompound.getStringList("messages");
-                        if (messageNBTList == null) {
-                            throw new IllegalStateException("Sign NBT structure seems changed/broken! original dump:" + tileSign);
-                        }
-                        for (int i = 0; i < lines.size(); i++) {
-                            messageNBTList.set(i, Util.componentsToJson(lines.get(i).getComponents()));
-                        }
-                    } else {
-                        for (int i = 0; i < lines.size(); i++) {
-                            tileSign.setString("Text" + (i + 1), Util.componentsToJson(lines.get(i).getComponents()));
-                        }
-                    }
-                    //Due to spigot internal changes, snapshot need to be updated for nbt changes
-                    //Such thing not happened to paper (we disable snapshot when getting state),
-                    //for performance improvement, we use paperlib to skip snapshot creating again
-                    sign = (Sign) sign.getBlock().getState(false);
-                } catch (Exception e) {
-                    plugin.getLogger().log(Level.WARNING, "NBTAPI support is broken, disable and fallback... (You can safely ignore this)", e);
-                    plugin.disableNBTAPI();
-                    Util.debugLog("NBTAPI is broken, error: " + e.getMessage() + "\n stacktrace:  \n" + Arrays.toString(e.getStackTrace()));
-                    //Reset it since we disable nbt api, text need to change
-                    setSignText();
-                    return;
-                }
-            } else {
-                for (int i = 0; i < lines.size(); i++) {
-                    sign.setLine(i, toLegacyText(lines.get(i).getComponents()));
-                }
+            SignSide front = sign.getSide(Side.FRONT);
+            GsonComponentSerializer serializer = GsonComponentSerializer.gson();
+            for (int i = 0; i < lines.size() && i < 4; i++) {
+                front.line(i, serializer.deserialize(ComponentSerializer.toString(lines.get(i).getComponents())));
             }
-            if (plugin.getGameVersion().isSignTextDyeSupport()) {
-                DyeColor dyeColor = Util.getDyeColor();
-                if (dyeColor != null) {
-                    sign.setColor(dyeColor);
-                }
+            DyeColor dyeColor = Util.getDyeColor();
+            if (dyeColor != null) {
+                front.setColor(dyeColor);
             }
-            if (plugin.getGameVersion().isSignGlowingSupport()) {
-                boolean isGlowing = plugin.getConfig().getBoolean("shop.sign-glowing");
-                sign.setGlowingText(isGlowing);
-            }
+            front.setGlowingText(plugin.getConfig().getBoolean("shop.sign-glowing"));
             sign.update(true);
             plugin.getServer().getPluginManager().callEvent(new ShopSignUpdateEvent(this, sign));
         }

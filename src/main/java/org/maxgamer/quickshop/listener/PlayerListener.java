@@ -19,8 +19,8 @@
 
 package org.maxgamer.quickshop.listener;
 
-import me.lucko.helper.cooldown.Cooldown;
-import me.lucko.helper.cooldown.CooldownMap;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -74,7 +74,8 @@ import java.util.concurrent.TimeUnit;
 import static org.maxgamer.quickshop.api.shop.ShopAction.CREATE_TYPE_INPUT;
 
 public class PlayerListener extends AbstractQSListener {
-    private final CooldownMap<Player> cooldownMap = CooldownMap.create(Cooldown.of(1, TimeUnit.SECONDS));
+    private final Cache<UUID, Boolean> adventureClicks = CacheBuilder.newBuilder()
+            .expireAfterWrite(1, TimeUnit.SECONDS).build();
     private boolean swapBehavior;
 
     public PlayerListener(QuickShop plugin) {
@@ -91,7 +92,7 @@ public class PlayerListener extends AbstractQSListener {
 
         // ----Adventure dupe click workaround start----
         if (e.getPlayer().getGameMode() == GameMode.ADVENTURE) {
-            cooldownMap.test(e.getPlayer());
+            adventureClicks.asMap().putIfAbsent(e.getPlayer().getUniqueId(), true);
         }
         // ----Adventure dupe click workaround end----
         if (!e.getAction().equals(Action.LEFT_CLICK_BLOCK) && b != null) {
@@ -118,7 +119,7 @@ public class PlayerListener extends AbstractQSListener {
             return;
         }
         // ----Adventure dupe click workaround start----
-        if (!cooldownMap.test(event.getPlayer())) {
+        if (adventureClicks.asMap().putIfAbsent(event.getPlayer().getUniqueId(), true) != null) {
             return;
         }
         // ----Adventure dupe click workaround end----

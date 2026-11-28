@@ -129,83 +129,6 @@
                             <shadedPattern>org.maxgamer.quickshop.shade.com.fasterxml.jackson.jackson.core.
                             </shadedPattern>
                         </relocation>
-                        <relocation>
-                            <pattern>me.lucko.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.me.lucko.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.dumptruckman.bukkit.configuration.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.dumptruckman.bukkit.configuration.
-                            </shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.apache.commons.compress.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.apache.commons.compress.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.apache.commons.codec.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.apache.commons.codec.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>me.lucko.helper.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.me.lucko.helper.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.slf4j.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.slf4j.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.github.SparklingComet.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.github.SparklingComet.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>de.themoep.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.de.themoep.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.github.ben-manes.caffeine.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.github.ben-manes.caffeine.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.enginehub.squirrelid.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.enginehub.squirrelid.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>kotlin.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.kotlin.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>javax.annotation.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.javax.annotation.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.flowpowered.math.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.com.flowpowered.math.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>okio.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.okio.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>okhttp3.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.okhttp3.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>net.kyori.minecraft.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.net.kyori.minecraft.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>net.minidev.asm.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.net.minidev.asm.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.squareup.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.org.com.squareup.</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>de.leonhard.storage.</pattern>
-                            <shadedPattern>org.maxgamer.quickshop.shade.de.leonhard.storage.</shadedPattern>
-                        </relocation>
                     </relocations>
                     <transformers>
                         <transformer
@@ -214,15 +137,6 @@
                         </transformer>
                     </transformers>
                     <filters>
-                        <filter>
-                            <artifact>me.lucko:helper</artifact>
-                            <excludes>
-                                <exclude>me/lucko/helper/reflect/**</exclude>
-                                <exclude>me/lucko/shadow/**</exclude>
-                                <exclude>me/lucko/helper/text/adapter/bukkit/**</exclude>
-                                <exclude>me/lucko/helper/text3/adapter/bukkit/**</exclude>
-                            </excludes>
-                        </filter>
                         <filter>
                             <artifact>*:*</artifact>
                             <excludes>
@@ -384,6 +298,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>net.kyori</groupId>
+            <artifactId>adventure-nbt</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
             <groupId>org.mituba01</groupId>
             <artifactId>negilib-api</artifactId>
             <version>1.22</version>
@@ -437,7 +356,7 @@
         </dependency>
         <dependency>
             <groupId>com.github.retrooper</groupId>
-            <artifactId>packetevents-spigot</artifactId>
+            <artifactId>packetevents-api</artifactId>
             <version>2.14.0</version>
             <scope>provided</scope>
         </dependency>
@@ -755,22 +674,6 @@
             <version>1.11.1</version>
             <scope>provided</scope>
         </dependency>
-        <dependency>
-            <groupId>me.lucko</groupId>
-            <artifactId>helper</artifactId>
-            <version>5.6.13</version>
-            <scope>compile</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>me.lucko</groupId>
-                    <artifactId>shadow</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>me.lucko</groupId>
-                    <artifactId>shadow-bukkit</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
         <!--        <dependency>-->
         <!--            <groupId>com.github.alex9849.arm-shopbridge</groupId>-->
         <!--            <artifactId>armshopbridge</artifactId>-->
@@ -808,12 +711,6 @@
             <groupId>org.maxgamer.storage</groupId>
             <artifactId>simplixstorage</artifactId>
             <version>3.2.3.3</version>
-        </dependency>
-        <dependency>
-            <groupId>de.tr7zw</groupId>
-            <artifactId>item-nbt-api-plugin</artifactId>
-            <version>2.12.0</version>
-            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>net.tnemc</groupId>

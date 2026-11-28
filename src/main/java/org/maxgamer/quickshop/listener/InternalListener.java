@@ -19,7 +19,7 @@
 
 package org.maxgamer.quickshop.listener;
 
-import me.lucko.helper.serialize.BlockPosition;
+import org.maxgamer.quickshop.api.shop.BlockPosition;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;

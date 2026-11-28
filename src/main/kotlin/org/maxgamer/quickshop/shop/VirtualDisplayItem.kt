@@ -22,11 +22,13 @@ import com.github.retrooper.packetevents.PacketEvents
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes
+import com.github.retrooper.packetevents.protocol.item.ItemStack as PacketItem
+import com.github.retrooper.packetevents.protocol.nbt.NBTLimiter
+import com.github.retrooper.packetevents.protocol.nbt.serializer.DefaultNBTSerializer
 import com.github.retrooper.packetevents.util.Vector3d
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
-import io.github.retrooper.packetevents.util.SpigotConversionUtil
 import io.papermc.paper.event.packet.PlayerChunkLoadEvent
 import io.papermc.paper.event.packet.PlayerChunkUnloadEvent
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
@@ -44,10 +46,12 @@ import org.maxgamer.quickshop.api.shop.AbstractDisplayItem
 import org.maxgamer.quickshop.api.shop.DisplayType
 import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.util.Util
+import java.io.DataInputStream
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
 
 class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
     private val entityId = nextEntityId.decrementAndGet()
@@ -89,9 +93,11 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
 
         val stack = originalItemStack
         if (stack.type.isAir) return
-        val metadata = mutableListOf<EntityData<*>>(
-            EntityData(8, EntityDataTypes.ITEMSTACK, SpigotConversionUtil.fromBukkitItemStack(stack))
-        )
+        val packetItem = DataInputStream(GZIPInputStream(stack.serializeAsBytes().inputStream())).use { input ->
+            val data = DefaultNBTSerializer.INSTANCE.deserializeTag(NBTLimiter.noop(), input, true)
+            PacketItem.decode(data, PacketEvents.getAPI().serverManager.version.toClientVersion())
+        }
+        val metadata = mutableListOf<EntityData<*>>(EntityData(8, EntityDataTypes.ITEMSTACK, packetItem))
         if (QuickShop.getInstance().config.getBoolean("shop.display-item-use-name")) {
             val name = LegacyComponentSerializer.legacySection().deserialize(Util.getItemStackName(stack))
             metadata += EntityData(2, EntityDataTypes.OPTIONAL_ADV_COMPONENT, Optional.of(name))

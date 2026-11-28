@@ -19,9 +19,7 @@
 
 package org.maxgamer.quickshop.util.matcher.item;
 
-import de.tr7zw.nbtapi.NBTItem;
 import lombok.AllArgsConstructor;
-import org.apache.commons.lang3.StringUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.ShulkerBox;
@@ -42,7 +40,6 @@ import org.maxgamer.quickshop.util.reload.ReloadStatus;
 import org.maxgamer.quickshop.util.reload.Reloadable;
 
 import java.util.*;
-import java.util.logging.Level;
 
 @AllArgsConstructor
 public class QuickShopItemMatcherImpl implements ItemMatcher, Reloadable {
@@ -147,20 +144,8 @@ public class QuickShopItemMatcherImpl implements ItemMatcher, Reloadable {
         requireStack.setAmount(1);
         givenStack = givenStack.clone();
         givenStack.setAmount(1);
-        if (plugin.getNbtapi() != null) {
-            try {
-                NBTItem nbtItemOriginal = new NBTItem(requireStack);
-                NBTItem nbtItemTester = new NBTItem(givenStack);
-                String tagOriginal = nbtItemOriginal.getString("shopItemId");
-                String tagTester = nbtItemTester.getString("shopItemId");
-                if (StringUtils.isNotEmpty(tagOriginal) && StringUtils.isNotEmpty(tagTester) && tagOriginal.equals(tagTester)) {
-                    return true;
-                }
-            } catch (Exception e) {
-                plugin.disableNBTAPI();
-                plugin.getLogger().log(Level.WARNING, "NBTAPI support is broken, dsiable and fallback... (You can safely ignore this)", e);
-                Util.debugLog("NBTAPI is broken, error: " + e.getMessage() + "\n stacktrace:  \n" + Arrays.toString(e.getStackTrace()));
-            }
+        if (ShopItemIds.matches(plugin, requireStack, givenStack)) {
+            return true;
         }
         if (workType == 1) {
             return requireStack.isSimilar(givenStack);

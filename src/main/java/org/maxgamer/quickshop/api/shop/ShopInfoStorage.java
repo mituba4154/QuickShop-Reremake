@@ -22,7 +22,6 @@ package org.maxgamer.quickshop.api.shop;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
-import me.lucko.helper.serialize.BlockPosition;
 import org.maxgamer.quickshop.util.JsonUtil;
 
 import java.util.UUID;

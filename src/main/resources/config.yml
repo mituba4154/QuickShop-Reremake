@@ -1,13 +1,13 @@
 # QuickShop-Reremake Plugin Configuration
 
 #Do not touch this if you don't know what you're doing!
-config-version: 163
+config-version: 164
 
 #Set the default language code the plugin should use, it will apply to:
 #Item Name
 #Enchantment Name,
 #Potion Effect Name
-#The text on the shop info sign (If NBTApi not installed)
+#The text around the item name on the shop info sign
 #And other default language related text.
 #Set it to default will use your system language.
 #You can find the valid language code in your client language settings, like en_us
@@ -20,7 +20,7 @@ game-language: default
 # 3. if still could not find a valid language, it will use built-in en_us language
 #
 #Set to - '*' to enable all available languages
-#The language files will automatically update thorough Crowdin OTA system, you can translate it there:
+#Translations are bundled with QuickShop. Translation contributions are coordinated upstream:
 #https://crowdin.com/project/quickshop-reremake
 #If you want custom the language file, use language override system:
 #https://github.com/PotatoCraft-Studio/QuickShop-Reremake/wiki/Use-translation-override-system
@@ -494,9 +494,6 @@ plugin:
     only: false
   #If you have WorldEdit, QuickShop will try migrating shops in EditSession. [BETA]
   WorldEdit: true
-  #If we use NBTAPI, it could show the multi-language item name in the sign according to your client language
-  #Disable this if your shop sign turn blank
-  NBTAPI: false
 effect:
   sound:
     ontabcomplete: true
@@ -505,6 +502,8 @@ effect:
 #Item matcher.
 #Do not touch it if you don't know what you're doing!
 matcher:
+  #Match legacy custom shopItemId tags when both stacks have the same non-empty value.
+  match-shop-item-id: false
   #Matcher type
   #0= QuickShop item matcher with configurable options below.
   #1= Bukkit item matcher, can be more accurate.

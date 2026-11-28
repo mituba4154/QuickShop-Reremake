@@ -24,7 +24,6 @@ import de.leonhard.storage.LightningBuilder;
 import de.leonhard.storage.Yaml;
 import de.leonhard.storage.internal.settings.ConfigSettings;
 import de.leonhard.storage.internal.settings.ReloadSettings;
-import de.tr7zw.nbtapi.plugin.NBTAPI;
 import lombok.Getter;
 import lombok.Setter;
 import me.minebuilders.clearlag.listeners.ItemMergeListener;
@@ -299,15 +298,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     private WorldEditAdapter worldEditAdapter;
     @Getter
     private ShopPurger shopPurger;
-    @Getter
-    @Nullable
-    private NBTAPI nbtapi = null;
-
     private int loggingLocation = 0;
-
-    public void disableNBTAPI() {
-        nbtapi = null;
-    }
 
     /**
      * Use for mock bukkit
@@ -442,24 +433,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
                 } else {
                     getLogger().warning("Unsupported LWC version, please make sure you are using the modern version of LWC!");
                     this.lwcPlugin = null;
-                }
-            }
-        }
-        if (getConfig().getBoolean("plugin.NBTAPI")) {
-            Plugin nbtapi = Bukkit.getPluginManager().getPlugin("NBTAPI");
-            if (nbtapi != null && nbtapi.isEnabled()) {
-                if (Util.verifyClassLoader(nbtapi) && Util.loadClassAndCheckName(nbtapi, "de.tr7zw.nbtapi.plugin.NBTAPI") &&
-                        Util.isMethodAvailable(nbtapi.getClass(), "isCompatible")) {
-                    this.nbtapi = (NBTAPI) nbtapi;
-                    if (!this.nbtapi.isCompatible()) {
-
-                        getLogger().warning("NBTAPI plugin failed to loading, QuickShop NBTAPI support module has been disabled. Try update NBTAPI version to resolve the issue. (" + nbtapi.getDescription().getVersion() + ")");
-                        this.nbtapi = null;
-                    } else {
-                        getLogger().info("Successfully loaded NBTAPI support!");
-                    }
-                } else {
-                    getLogger().warning("NBTAPI plugin is invalid, QuickShop NBTAPI support module has been disabled. Try update NBTAPI version to resolve the issue.");
                 }
             }
         }
@@ -677,7 +650,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         getLogger().info("Reading the configuration...");
         this.initConfiguration();
         this.bootError = null;
-        getLogger().info("Loading messages translation over-the-air (this may need take a while).");
+        getLogger().info("Loading bundled shop translations.");
         this.textManager = new SimpleTextManager(this);
         textManager.load();
         getLogger().info("Loading up integration modules.");
@@ -2080,6 +2053,11 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         }
         if (selectedVersion == 162) {
             getConfig().set("include-offlineplayer-for-command", false);
+            getConfig().set("config-version", ++selectedVersion);
+        }
+        if (selectedVersion == 163) {
+            getConfig().set("matcher.match-shop-item-id", getConfig().getBoolean("plugin.NBTAPI"));
+            getConfig().set("plugin.NBTAPI", null);
             getConfig().set("config-version", ++selectedVersion);
         }
         //Fix broken maximum-digits-in-price option
