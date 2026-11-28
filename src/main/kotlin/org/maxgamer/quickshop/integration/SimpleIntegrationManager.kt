@@ -53,6 +53,12 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     /** Folia で無効化した連携（警告を一度だけ出すため） */
     private val foliaWarned: MutableSet<Class<*>> = ConcurrentHashMap.newKeySet()
 
+    /**
+     * 有効にするよう求められたが Folia で使えない保護連携の名前。これがある間はショップの作成・取引を断る
+     * （設定で有効にした保護が効かないまま、保護区域内での作成・取引を許してしまわないように）。
+     */
+    private val blockedOnFolia: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     override val integrationMap: Map<String, IntegratedPlugin>
         get() = Collections.unmodifiableMap(registered)
 
@@ -136,9 +142,13 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
             return true
         }
         val reason = FOLIA_UNSAFE_INTEGRATIONS[integrationClass] ?: return true
+        val pluginName = INTEGRATION_MAPPING.entries.firstOrNull { it.value == integrationClass }?.key ?: integrationClass.simpleName
+        blockedOnFolia.add(pluginName)
         if (foliaWarned.add(integrationClass)) {
             plugin.logger.warning("Disabled the ${integrationClass.simpleName} integration because it cannot be used safely on Folia: $reason" +
                 " QuickShop keeps this integration enabled on Paper.")
+            plugin.logger.warning("Shop creation and trading are denied while this protection integration is requested on Folia." +
+                " Set integration.${pluginName.lowercase(Locale.ROOT)}.enable to false to run QuickShop without it.")
         }
         return false
     }
@@ -159,6 +169,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
         for (integratedPlugin in registered.values.toList()) {
             unregister(integratedPlugin)
         }
+        blockedOnFolia.clear()
     }
 
     /**
@@ -176,6 +187,11 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     }
 
     override fun isRegistered(integrationName: String): Boolean = registered.containsKey(integrationName)
+
+    /** 連携先プラグインが無効になったら、守るべき保護も無くなるので Folia での拒否を解く */
+    fun onTargetPluginDisabled(pluginName: String) {
+        blockedOnFolia.remove(pluginName)
+    }
 
     fun callIntegrationsLoad(stage: IntegrateStage) {
         for (integratedPlugin in registered.values) {
@@ -196,6 +212,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     }
 
     fun callIntegrationsCanCreate(player: Player, location: Location): Result {
+        blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
             if (!integratedPlugin.canCreateShopHere(player, location)) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)
@@ -206,6 +223,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     }
 
     fun callIntegrationsCanTrade(player: Player, location: Location): Result {
+        blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
             if (!integratedPlugin.canTradeShopHere(player, location)) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)

@@ -49,6 +49,7 @@ class PluginListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             integratedPlugin.unload()
             integrationHelper.unregister(integratedPlugin)
         }
+        (integrationHelper as? SimpleIntegrationManager)?.onTargetPluginDisabled(pluginName)
         if (pluginName in COMPATIBILITY_MODULE_LIST) {
             compatibilityManager.unregister(pluginName)
         }
