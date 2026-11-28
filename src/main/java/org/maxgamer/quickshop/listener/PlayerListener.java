@@ -65,7 +65,6 @@ import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 
-import java.util.AbstractMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -246,12 +245,6 @@ public class PlayerListener extends AbstractQSListener {
 
             boolean selling = shop.isSelling();
             int available = selling ? shop.getRemainingStock() : shop.getRemainingSpace();
-            if (available == 0) {
-                plugin.getShopManager().sendShopInfo(p, shop);
-                plugin.text().of(p, selling ? "purchase-out-of-stock" : "purchase-out-of-space", shop.ownerName()).send();
-                return;
-            }
-
             double price = shop.getPrice();
             Location shopLocation = shop.getLocation();
             double balance = economy.getBalance(selling ? p.getUniqueId() : shop.getOwner(),
@@ -265,26 +258,10 @@ public class PlayerListener extends AbstractQSListener {
             actions.put(p.getUniqueId(), info);
 
             Shop selected = shop;
-            Runnable fallback = () -> {
-                if (actions.get(p.getUniqueId()) == info) {
-                    sendTradePrompt(p, selected, maximum);
-                }
-            };
-            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
-                    || !plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
-                    || !NegiShopInventory.openTrade(plugin, p, selected, manager.format(price, selected), maximum,
-                    amount -> {
-                        if (manager.getShop(shopLocation) != selected) {
-                            if (actions.remove(p.getUniqueId(), info)) {
-                                plugin.text().of(p, "shop-has-changed").send();
-                            }
-                            return;
-                        }
-                        manager.handleActionInput(p, info, amount);
-                    },
-                    () -> actions.remove(p.getUniqueId(), info), fallback)) {
-                fallback.run();
-            }
+            SimpleShopManager manager = (SimpleShopManager) plugin.getShopManager();
+            NegiShopInventory.openTrade(plugin, p, selected, manager.format(price, selected), maximum, available,
+                    amount -> manager.handleActionInput(p, info, amount),
+                    () -> actions.remove(p.getUniqueId(), info));
         }
         // Handles creating shops
         else if (e.useInteractedBlock() == Event.Result.ALLOW
@@ -342,36 +319,11 @@ public class PlayerListener extends AbstractQSListener {
             if (selectType) {
                 info.setAction(CREATE_TYPE_INPUT);
             }
-            Runnable prompt = () -> {
-                if (selectType) {
-                    plugin.getQuickChat().sendExecutableChat(p, plugin.text().of(p, "select-shop-type-or-cancel").forLocale(),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
-                } else {
-                    plugin.text().of(p, "how-much-to-trade-for", MsgUtil.getTranslateText(Objects.requireNonNull(e.getItem())), Integer.toString(plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(p, "quickshop.create.stacks") ? item.getAmount() : 1)).send();
-                }
-            };
-            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
-                    || !manager.openCreationInventory(p, info, null, prompt)) {
-                prompt.run();
-            }
+            ((SimpleShopManager) plugin.getShopManager()).openCreationInventory(p, info, null);
             //Prevent use item by ancient
             if (e.getAction() == Action.RIGHT_CLICK_BLOCK) {
                 e.setUseItemInHand(Event.Result.DENY);
             }
-        }
-    }
-
-    private void sendTradePrompt(Player player, Shop shop, int maximum) {
-        plugin.getShopManager().sendShopInfo(player, shop);
-        String tradeAllWord = plugin.getConfig().getString("shop.word-for-trade-all-items", "all");
-        String key = shop.isSelling() ? "how-many-buy" : "how-many-sell";
-        if (shop.isStackingShop()) {
-            plugin.text().of(player, key + "-stack", Integer.toString(shop.getItem().getAmount()),
-                    Integer.toString(maximum), tradeAllWord).send();
-        } else {
-            plugin.text().of(player, key, Integer.toString(maximum), tradeAllWord).send();
         }
     }
 

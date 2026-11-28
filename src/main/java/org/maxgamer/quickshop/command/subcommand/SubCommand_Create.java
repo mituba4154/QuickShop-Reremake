@@ -38,7 +38,6 @@ import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.holder.Result;
 
-import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -158,22 +157,7 @@ public class SubCommand_Create implements CommandHandler<Player> {
                 plugin.getShopManager().handleChat(sender, price);
                 return;
             }
-            Runnable prompt = () -> {
-                if (selectType) {
-                    plugin.getQuickChat().sendExecutableChat(sender, plugin.text().of(sender, "select-shop-type-or-cancel").forLocale(),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
-                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
-                } else {
-                    int size = plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.stacks")
-                            ? info.getItem().getAmount() : 1;
-                    plugin.text().of(sender, "how-much-to-trade-for", MsgUtil.getTranslateText(info.getItem()), Integer.toString(size)).send();
-                }
-            };
-            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
-                    || !manager.openCreationInventory(sender, info, price, prompt)) {
-                prompt.run();
-            }
+            ((SimpleShopManager) plugin.getShopManager()).openCreationInventory(sender, info, price);
             return;
         }
         plugin.text().of(sender, "not-looking-at-valid-shop-block").send();

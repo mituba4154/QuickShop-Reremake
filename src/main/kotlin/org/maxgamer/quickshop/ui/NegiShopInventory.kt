@@ -37,6 +37,7 @@ import java.util.logging.Level
 
 object NegiShopInventory {
     private val tradeDocument = UiDocumentId.of("quickshop", "trade")
+    private val confirmationDocument = UiDocumentId.of("quickshop", "confirm-trade")
     private val controlDocument = UiDocumentId.of("quickshop", "control")
     private val createDocument = UiDocumentId.of("quickshop", "create")
     private val confirmAction = UiElementId.of("confirm")
@@ -65,7 +66,7 @@ object NegiShopInventory {
     fun closeSessions(plugin: QuickShop) {
         val provider = service ?: return
         service = null
-        for (document in listOf(tradeDocument, createDocument, controlDocument)) {
+        for (document in listOf(tradeDocument, confirmationDocument, createDocument, controlDocument)) {
             try {
                 provider.closeForDocument(document, CloseReason.PLUGIN_DISABLE)
             } catch (failure: RuntimeException) {
@@ -81,41 +82,50 @@ object NegiShopInventory {
         shop: Shop,
         price: String?,
         maximum: Int,
+        available: Int,
         submit: Consumer<String>,
-        cancel: Runnable,
-        fallback: Runnable
-    ): Boolean {
+        cancel: Runnable
+    ) {
         val item = shop.item
+        val buy = shop.isSelling
+        val actionLabel = if (buy) "inventory-ui.buy" else "inventory-ui.sell"
+        val priceLine = text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
+            price.orEmpty(), item.amount.toString())
+        val availability = if (available < 0) plugin.text().of(player, "signs.unlimited").forLocale()
+            else available.toString()
         val document = UiDocument.builder(tradeDocument, text(plugin, player, "menu.shop-information"))
-            .addInput(UiTextInput(amountField, text(plugin, player, "inventory-ui.amount", maximum.toString()),
+            .addBody(UiTextBlock.of(text(plugin, player, "menu.owner", shop.ownerName())))
+            .addBody(UiTextBlock.of(text(plugin, player, if (buy) "menu.stock" else "menu.space", availability)))
+            .addBody(UiTextBlock.of(priceLine))
+        if (maximum > 0) {
+            document.addInput(UiTextInput(amountField, text(plugin, player, "inventory-ui.amount", maximum.toString()),
                 "1", 10, true, null))
-            .addAction(UiActionElement.builder(confirmAction,
-                text(plugin, player, if (shop.isSelling) "inventory-ui.buy" else "inventory-ui.sell"))
-                .item(UiItemSpec.builder(item.type.key.toString())
-                    .name(item.displayName())
-                    .lore(listOf(text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
-                        price.orEmpty(), item.amount.toString())))
-                    .build())
-                .build())
-            .addAction(UiActionElement.builder(allAction, text(plugin, player, "inventory-ui.all"))
-                .enabled(maximum > 0).build())
-            .build()
-        return open(plugin, player, document, cancel, fallback) { interaction ->
-            when (interaction.elementId()) {
-                allAction -> {
-                    val all = plugin.config.getString("shop.word-for-trade-all-items", "all") ?: "all"
-                    if (maximum <= 0) null else Runnable { submit.accept(all) }
+        }
+        document.addAction(UiActionElement.builder(confirmAction, text(plugin, player, actionLabel))
+            .item(UiItemSpec.builder(item.type.key.toString()).name(item.displayName()).build())
+            .enabled(maximum > 0).build())
+        if (maximum > 0) {
+            document.addAction(UiActionElement.builder(allAction, text(plugin, player, "inventory-ui.all")).build())
+        }
+        open(plugin, player, document.build(), cancel) { interaction ->
+            val amount = when (interaction.elementId()) {
+                allAction -> maximum
+                confirmAction -> interaction.input(amountField).orElse("").trim().toIntOrNull()
+                else -> return@open null
+            }
+            if (amount == null || amount !in 1..maximum) {
+                reportInvalid(plugin, player, "inventory-ui.invalid-amount")
+                return@open null
+            }
+            Runnable {
+                val confirmation = UiDocument.builder(confirmationDocument, text(plugin, player, "inventory-ui.confirm"))
+                    .addBody(UiTextBlock.of(priceLine))
+                    .addBody(UiTextBlock.of(text(plugin, player, "inventory-ui.selected-quantity", amount.toString())))
+                    .addAction(UiActionElement.builder(confirmAction, text(plugin, player, actionLabel)).build())
+                    .build()
+                open(plugin, player, confirmation, cancel) { confirmed ->
+                    if (confirmed.elementId() == confirmAction) Runnable { submit.accept(amount.toString()) } else null
                 }
-                confirmAction -> {
-                    val amount = interaction.input(amountField).orElse("").trim().toIntOrNull()
-                    if (amount == null || amount <= 0) {
-                        reportInvalid(plugin, player, "inventory-ui.invalid-amount")
-                        null
-                    } else {
-                        Runnable { submit.accept(amount.toString()) }
-                    }
-                }
-                else -> null
             }
         }
     }
@@ -129,9 +139,8 @@ object NegiShopInventory {
         canCreateBuyingShop: Boolean,
         presetPrice: String?,
         submit: BiConsumer<String, String>,
-        cancel: Runnable,
-        fallback: Runnable
-    ): Boolean {
+        cancel: Runnable
+    ) {
         val document = UiDocument.builder(createDocument, text(plugin, player, "inventory-ui.create"))
             .addInput(UiTextInput(priceField, text(plugin, player, "inventory-ui.price"),
                 presetPrice.orEmpty(), 32, true, null))
@@ -142,7 +151,7 @@ object NegiShopInventory {
             document.addAction(UiActionElement.builder(buyingShop, text(plugin, player, "inventory-ui.create-buying"))
                 .item(item).build())
         }
-        return open(plugin, player, document.build(), cancel, fallback) { interaction ->
+        open(plugin, player, document.build(), cancel) { interaction ->
             val type = when (interaction.elementId()) {
                 sellingShop -> "SELL"
                 buyingShop -> if (selectType && canCreateBuyingShop) "BUY" else null
@@ -169,10 +178,9 @@ object NegiShopInventory {
         player: Player,
         shop: Shop,
         title: String,
-        options: List<ControlPanelOption>,
-        fallback: Runnable
-    ): Boolean {
-        if (!canManage(player, shop)) return false
+        options: List<ControlPanelOption>
+    ) {
+        if (!canManage(player, shop)) return
         val document = UiDocument.builder(controlDocument, legacyText.deserialize(title))
         val byId = mutableMapOf<UiElementId, ControlPanelOption>()
         for ((index, option) in options.withIndex()) {
@@ -187,13 +195,12 @@ object NegiShopInventory {
             document.addAction(UiActionElement.builder(id, label)
                 .tooltip(legacyText.deserialize(option.tooltip())).build())
         }
-        if (byId.isEmpty()) return false
         if (byId.values.any { it.requiresInput() }) {
             document.addInput(UiTextInput(argumentField, text(plugin, player, "inventory-ui.argument"),
                 "", 120, true, null))
         }
         val location = shop.location.clone()
-        return open(plugin, player, document.build(), Runnable {}, fallback) { interaction ->
+        open(plugin, player, document.build(), Runnable {}) { interaction ->
             val option = byId[interaction.elementId()] ?: return@open null
             val argument = if (option.requiresInput()) interaction.input(argumentField).orElse("").trim() else ""
             if (option.requiresInput() && (argument.isEmpty() || argument.length > 120 || argument.any { it.isISOControl() })) {
@@ -240,10 +247,12 @@ object NegiShopInventory {
         player: Player,
         document: UiDocument,
         cancel: Runnable,
-        fallback: Runnable,
         operation: (UiInteraction) -> Runnable?
-    ): Boolean {
-        val service = service ?: return false
+    ) {
+        val service = service ?: run {
+            cancel.run()
+            return
+        }
         val playerId = player.uniqueId
         val resolved = AtomicBoolean()
         val listener = object : UiSessionListener {
@@ -258,8 +267,13 @@ object NegiShopInventory {
                 val action = operation(interaction) ?: return
                 if (!resolved.compareAndSet(false, true)) return
                 player.scheduler.run(plugin, {
-                    service.close(interaction.sessionId(), CloseReason.USER)
-                    action.run()
+                    val active = service.activeSession(playerId).orElse(null)
+                    if (active?.sessionId() != interaction.sessionId() || !active.active()) {
+                        cancel.run()
+                    } else {
+                        service.close(interaction.sessionId(), CloseReason.USER)
+                        action.run()
+                    }
                 }, cancel)
             }
 
@@ -275,14 +289,17 @@ object NegiShopInventory {
             service.open(request).whenComplete { result, failure ->
                 if (failure != null) plugin.logger.log(Level.WARNING, "Could not open the NegiLib shop inventory", failure)
                 if (result?.success != true && resolved.compareAndSet(false, true)) {
-                    player.scheduler.run(plugin, { fallback.run() }, cancel)
+                    cancel.run()
+                    reportInvalid(plugin, player, "inventory-ui.open-failed")
                 }
             }
         } catch (exception: RuntimeException) {
             plugin.logger.log(Level.WARNING, "Could not open the NegiLib shop inventory", exception)
-            return false
+            if (resolved.compareAndSet(false, true)) {
+                cancel.run()
+                reportInvalid(plugin, player, "inventory-ui.open-failed")
+            }
         }
-        return true
     }
 
     private fun reportInvalid(plugin: QuickShop, player: Player, key: String) {

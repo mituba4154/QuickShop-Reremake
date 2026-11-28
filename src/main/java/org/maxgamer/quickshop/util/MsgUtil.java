@@ -594,28 +594,7 @@ public class MsgUtil {
             options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
         }
         String title = plugin.text().of(sender, "controlpanel.infomation").forLocale();
-        Runnable fallback = () -> printControlPanel(sender, title, options);
-        if (!plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
-                || !NegiShopInventory.openControls(plugin, player, shop, title, options, fallback)) {
-            fallback.run();
-        }
-    }
-
-
-    private static void printControlPanel(CommandSender sender, String title, List<ControlPanelOption> options) {
-        ChatSheetPrinter printer = new ChatSheetPrinter(sender);
-        printer.printHeader();
-        printer.printLine(title);
-        for (ControlPanelOption option : options) {
-            if (option.command() == null) {
-                printer.printLine(option.label());
-            } else if (option.requiresInput()) {
-                printer.printSuggestedCmdLine(option.label(), option.tooltip(), option.command());
-            } else {
-                printer.printExecutableCmdLine(option.label(), option.tooltip(), option.command());
-            }
-        }
-        printer.printFooter();
+        NegiShopInventory.openControls(plugin, player, shop, title, options);
     }
 
     public record ControlPanelOption(String label, String tooltip, String command, boolean requiresInput) {

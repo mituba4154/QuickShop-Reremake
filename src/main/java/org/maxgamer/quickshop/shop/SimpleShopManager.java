@@ -494,13 +494,19 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         }
     }
 
+    /**
+     * @deprecated Use the inventory flow without a chat fallback.
+     */
+    @Deprecated
     public boolean openCreationInventory(Player player, Info info, String presetPrice, Runnable fallback) {
-        if (!plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")) {
-            return false;
-        }
+        openCreationInventory(player, info, presetPrice);
+        return true;
+    }
+
+    public void openCreationInventory(Player player, Info info, String presetPrice) {
         boolean selectType = info.getAction() == CREATE_TYPE_INPUT;
         boolean buying = QuickShop.getPermissionManager().hasPermission(player, "quickshop.create.buy");
-        return NegiShopInventory.openCreation(plugin, player, info.getItem(), selectType, buying, presetPrice,
+        NegiShopInventory.openCreation(plugin, player, info.getItem(), selectType, buying, presetPrice,
                 (type, price) -> {
                     if (actions.get(player.getUniqueId()) != info) {
                         return;
@@ -512,12 +518,7 @@ public class SimpleShopManager implements ShopManager, Reloadable {
                         handleActionInput(player, info, price);
                     }
                 },
-                () -> actions.remove(player.getUniqueId(), info),
-                () -> {
-                    if (actions.get(player.getUniqueId()) == info) {
-                        fallback.run();
-                    }
-                });
+                () -> actions.remove(player.getUniqueId(), info));
     }
 
     public void handleActionInput(@NotNull Player p, @NotNull Info info, @NotNull String input) {
