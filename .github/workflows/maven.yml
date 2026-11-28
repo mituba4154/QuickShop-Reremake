@@ -20,4 +20,38 @@ jobs:
           java-version: '25'
           distribution: temurin
           cache: maven
-      - run: mvn --batch-mode --no-transfer-progress -Dmaven.test.skip=true clean package
+      - name: Build and run Paper-independent tests
+        run: mvn --batch-mode --no-transfer-progress -Dtest=ListenerContainerTest,InteractUtilTest,UtilTest clean package
+      - name: Check for Minecraft server implementation references
+        run: |
+          mvn --batch-mode --no-transfer-progress -DincludeScope=compile \
+            -DoutputAbsoluteArtifactFilename=true -DoutputFile=target/compile-dependencies.txt dependency:list
+          python3 - <<'PYTHON'
+          import re
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          forbidden = (b"net/minecraft/", b"net.minecraft.", b"org/bukkit/craftbukkit/", b"org.bukkit.craftbukkit.")
+          dependencies = Path("target/compile-dependencies.txt").read_text()
+          artifacts = {"target/QuickShop.jar": "QuickShop"}
+          for group, artifact, jar in re.findall(r"^\s*([^:\s]+):([^:\s]+):[^\n]+?:(/[^\n]+?\.jar)(?:\s|$)", dependencies, re.M):
+              artifacts[jar] = f"{group}:{artifact}"
+          if "io.papermc.paper:paper-api" not in artifacts.values():
+              raise SystemExit("The dependency list did not contain Paper API.")
+
+          hits = []
+          for jar, artifact in artifacts.items():
+              with ZipFile(jar) as archive:
+                  for entry in archive.namelist():
+                      if not entry.endswith(".class"):
+                          continue
+                      # Paper's provided plugin loader names CraftBukkit for its API class-loading policy.
+                      if artifact == "io.papermc.paper:paper-api" and entry == "org/bukkit/plugin/java/PluginClassLoader.class":
+                          continue
+                      code = archive.read(entry)
+                      if any(reference in code for reference in forbidden):
+                          hits.append(f"{artifact}: {entry}")
+          if hits:
+              raise SystemExit("Found Minecraft server implementation references:\n" + "\n".join(hits))
+          print(f"Checked {len(artifacts)} JARs for Minecraft server implementation references.")
+          PYTHON
