@@ -105,25 +105,54 @@ class TradeJournal(private val plugin: QuickShop) {
         }
     }
 
-    /** [owner] の受け取り待ちを読み、専用スレッド上で [callback] に渡す（無ければ空） */
-    fun loadPending(owner: UUID, callback: Consumer<List<PendingItem>>) {
-        execute("load pending items for $owner") {
-            val items = readPending(owner).mapNotNull { entry ->
-                val id = entry.get("id")?.asString ?: return@mapNotNull null
-                val item = entry.get("item")?.asString ?: return@mapNotNull null
-                PendingItem(id, item)
+    /**
+     * [owner] の受け取り待ちを取り出し、専用スレッド上で [callback] に渡す（無ければ空）。
+     *
+     * 渡す前にファイルから取り除く（取り除けなければ何も渡さない）。渡した後に取り除く順序だと、
+     * 書き込みに失敗したときに次回の参加でもう一度渡してしまう（アイテムの複製）ため。
+     * [callback] が false を返した（受け取らなかった）場合は、その場でファイルへ戻す。
+     * 受け取ったものは、渡しきれなかった分を [restorePending] で戻す責任を呼び出し側が持つ。
+     */
+    fun claimPending(owner: UUID, callback: (List<PendingItem>) -> Boolean) {
+        execute("claim pending items for $owner") {
+            val claimed = try {
+                val entries = readPending(owner)
+                val claimable = entries.filter { it.get("id")?.isJsonPrimitive == true && it.get("item")?.isJsonPrimitive == true }
+                if (claimable.isNotEmpty()) {
+                    // 読めない項目はファイルに残し、管理者が確認できるようにする
+                    writePending(owner, entries.filterNot { it in claimable })
+                }
+                claimable.map { PendingItem(it.get("id").asString, it.get("item").asString, it) }
+            } catch (failure: Exception) {
+                plugin.logger.log(Level.SEVERE, "Could not claim the pending trade items of $owner; they are kept for the next attempt.", failure)
+                emptyList()
             }
-            callback.accept(items)
+            val accepted = try {
+                callback(claimed)
+            } catch (failure: RuntimeException) {
+                plugin.logger.log(Level.SEVERE, "Pending trade item delivery for $owner failed to start", failure)
+                false
+            }
+            if (!accepted && claimed.isNotEmpty()) restoreNow(owner, claimed)
         }
     }
 
-    /** 渡し終えた受け取り待ちを取り除く */
-    fun removePending(owner: UUID, ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        execute("remove delivered pending items for $owner") {
+    /** [claimPending] で取り出したが渡せなかった受け取り待ちを戻す */
+    fun restorePending(owner: UUID, items: Collection<PendingItem>) {
+        if (items.isEmpty()) return
+        // 停止後などで書けなかった場合に管理者が復元できるよう、説明に内容を含める
+        execute("restore pending items for $owner: ${items.map { it.item }}") { restoreNow(owner, items) }
+    }
+
+    private fun restoreNow(owner: UUID, items: Collection<PendingItem>) {
+        try {
             val entries = readPending(owner)
-            entries.removeIf { it.get("id")?.asString in ids }
+            val present = entries.mapNotNullTo(HashSet()) { it.get("id")?.takeIf { id -> id.isJsonPrimitive }?.asString }
+            items.filter { it.id !in present }.forEach { entries.add(it.entry) }
             writePending(owner, entries)
+        } catch (failure: Exception) {
+            plugin.logger.log(Level.SEVERE, "Could not put back the pending trade items of $owner; restore them manually: " +
+                items.map { it.item }, failure)
         }
     }
 
@@ -285,8 +314,8 @@ class TradeJournal(private val plugin: QuickShop) {
         Files.move(temporary.toPath(), pending.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    /** 受け取り待ちの一件（[item] は Util.serialize の YAML） */
-    class PendingItem(val id: String, val item: String)
+    /** 受け取り待ちの一件（[item] は Util.serialize の YAML、[entry] は保存されていた項目そのもの） */
+    class PendingItem(val id: String, val item: String, internal val entry: JsonObject)
 
     private companion object {
         const val ROTATE_BYTES = 8L * 1024 * 1024

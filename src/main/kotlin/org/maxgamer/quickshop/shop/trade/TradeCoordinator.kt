@@ -67,6 +67,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     private val byTrader = ConcurrentHashMap<UUID, TradeSession>()
     private val delivering: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
+    /** 受け取り待ちから取り出し、まだプレイヤーへ渡していない品物 */
+    private val claimed = ConcurrentHashMap<UUID, List<TradeJournal.PendingItem>>()
+
     @Volatile
     private var stopping = false
 
@@ -424,7 +427,11 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             TradeKind.PLAYER_SELLS -> transaction?.depositReclaimed != true
         }
         if (session.kind == TradeKind.PLAYER_BUYS) {
-            if (traderKeepsPayment) {
+            if (traderKeepsPayment && session.legacyTransfer) {
+                // アドオン独自のショップは在庫を預かっていない。見本から作ると在庫を減らさずに品物が増えるので、
+                // 停止時（abort）と同じく照合待ちとしてだけ残す
+                fail(session, "$reason; the trader paid but the add-on shop did not hand over the items")
+            } else if (traderKeepsPayment) {
                 toPending(session, session.trader, itemsForTrader(session).map { Util.serialize(it) }, "payment could not be reversed")
                 fail(session, reason)
             } else {
@@ -552,6 +559,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         }
         byTrader.clear()
         byShop.clear()
+        restoreClaimedPending()
         if (aborted > 0) plugin.logger.warning("Recorded $aborted interrupted trades in the trade journal.")
         journal.close()
     }
@@ -636,36 +644,61 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
 
     /**
      * 参加したプレイヤーへ受け取り待ちのアイテムを渡す。入りきらない分は次回へ持ち越す。
+     *
+     * 受け取り待ちはファイルから取り出して（[claimed] に預けて）から渡す。渡せなかった分・切断・停止の場合は戻す。
+     * [claimed] から取り除けた側だけがその品物を扱う（停止処理と配達が同じ品物を二重に扱わない）。
      */
     fun deliverPending(player: Player) {
         if (stopping) return
         val playerId = player.uniqueId
         if (!delivering.add(playerId)) return
-        journal.loadPending(playerId) { items ->
-            if (items.isEmpty() || stopping) {
+        journal.claimPending(playerId) { items ->
+            if (items.isEmpty()) {
                 delivering.remove(playerId)
-                return@loadPending
+                return@claimPending true
+            }
+            claimed[playerId] = items
+            if (stopping) {
+                // 停止処理と入れ違いになった。停止処理が戻していなければ、ここで戻す（ジャーナルのスレッド上なので即時）
+                delivering.remove(playerId)
+                return@claimPending !claimed.remove(playerId, items)
             }
             OwnerThreads.forPlayer(plugin, playerId, { online ->
                 try {
-                    val delivered = ArrayList<String>()
+                    if (!claimed.remove(playerId, items)) return@forPlayer
+                    val kept = ArrayList<TradeJournal.PendingItem>()
+                    var delivered = 0
                     for (entry in items) {
                         val stack = try {
                             Util.deserialize(entry.item)
                         } catch (failure: Exception) {
                             plugin.logger.log(Level.WARNING, "Could not read a pending trade item for $playerId; it is kept.", failure)
                             null
-                        } ?: continue
-                        if (ShopInventoryTransfer.put(online.inventory, listOf(stack), plugin.logger)) delivered += entry.id
+                        }
+                        if (stack != null && ShopInventoryTransfer.put(online.inventory, listOf(stack), plugin.logger)) {
+                            delivered++
+                        } else {
+                            kept += entry
+                        }
                     }
-                    journal.removePending(playerId, delivered)
-                    if (delivered.isNotEmpty()) plugin.text().of(online, "trade-items-returned", delivered.size.toString()).send()
-                    val remaining = items.size - delivered.size
-                    if (remaining > 0) plugin.text().of(online, "trade-items-pending", remaining.toString()).send()
+                    journal.restorePending(playerId, kept)
+                    if (delivered > 0) plugin.text().of(online, "trade-items-returned", delivered.toString()).send()
+                    if (kept.isNotEmpty()) plugin.text().of(online, "trade-items-pending", kept.size.toString()).send()
                 } finally {
                     delivering.remove(playerId)
                 }
-            }, { delivering.remove(playerId) })
+            }, {
+                if (claimed.remove(playerId, items)) journal.restorePending(playerId, items)
+                delivering.remove(playerId)
+            })
+            true
+        }
+    }
+
+    /** 停止時に、取り出したまま渡していない受け取り待ちをファイルへ戻す */
+    private fun restoreClaimedPending() {
+        for ((playerId, items) in claimed.entries.toList()) {
+            if (claimed.remove(playerId, items)) journal.restorePending(playerId, items)
         }
     }
 
