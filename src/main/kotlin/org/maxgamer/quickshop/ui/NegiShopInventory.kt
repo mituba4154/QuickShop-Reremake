@@ -45,6 +45,7 @@ object NegiShopInventory {
     private val tradeDocument = UiDocumentId.of("quickshop", "trade")
     private val productDocument = UiDocumentId.of("quickshop", "product")
     private val resultDocument = UiDocumentId.of("quickshop", "result")
+    private val previewDocument = UiDocumentId.of("quickshop", "preview")
     private val confirmationDocument = UiDocumentId.of("quickshop", "confirm-trade")
     private val controlDocument = UiDocumentId.of("quickshop", "control")
     private val createDocument = UiDocumentId.of("quickshop", "create")
@@ -75,7 +76,7 @@ object NegiShopInventory {
     fun closeSessions(plugin: QuickShop) {
         val provider = service ?: return
         service = null
-        for (document in listOf(tradeDocument, confirmationDocument, createDocument, controlDocument, productDocument, resultDocument)) {
+        for (document in listOf(tradeDocument, confirmationDocument, createDocument, controlDocument, productDocument, resultDocument, previewDocument)) {
             try {
                 provider.closeForDocument(document, CloseReason.PLUGIN_DISABLE)
             } catch (failure: RuntimeException) {
@@ -236,6 +237,15 @@ object NegiShopInventory {
         val priceLine = text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
             price.orEmpty(), item.amount.toString())
         val document = productDetails(plugin, player, shop, productDocument, priceLine, available)
+        openReadOnly(plugin, player, document, item)
+    }
+
+    /** 商品プレビュー。閲覧専用で、アイテムを取り出せる独自インベントリは使わない */
+    @JvmStatic
+    fun openPreview(plugin: QuickShop, player: Player, item: ItemStack) {
+        val document = UiDocument.builder(previewDocument, text(plugin, player, "menu.preview"))
+            .addBody(UiTextBlock.of(Component.text(Util.getItemStackName(item))))
+            .addBody(UiTextBlock.of(text(plugin, player, "quickshop-gui-preview")))
         openReadOnly(plugin, player, document, item)
     }
 

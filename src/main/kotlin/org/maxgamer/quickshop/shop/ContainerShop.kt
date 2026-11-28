@@ -43,12 +43,14 @@ import org.maxgamer.quickshop.api.chat.ComponentPackage
 import org.maxgamer.quickshop.api.event.ShopDeleteEvent
 import org.maxgamer.quickshop.api.event.ShopInventoryCalculateEvent
 import org.maxgamer.quickshop.api.event.ShopInventoryEvent
+import org.maxgamer.quickshop.api.event.ShopInventoryPreviewEvent
 import org.maxgamer.quickshop.api.event.ShopItemChangeEvent
 import org.maxgamer.quickshop.api.event.ShopLoadEvent
 import org.maxgamer.quickshop.api.event.ShopModeratorChangedEvent
 import org.maxgamer.quickshop.api.event.ShopOwnerNameGettingEvent
 import org.maxgamer.quickshop.api.event.ShopPriceChangeEvent
 import org.maxgamer.quickshop.api.event.ShopSignUpdateEvent
+import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.api.event.ShopTaxAccountGettingEvent
 import org.maxgamer.quickshop.api.event.ShopTypeChangeEvent
 import org.maxgamer.quickshop.api.event.ShopUnloadEvent
@@ -118,7 +120,6 @@ open class ContainerShop : Shop {
 
     @Volatile
     private var createBackup = false
-    private var inventoryPreview: InventoryPreview? = null
 
     /**
      * Returns the attached shop object if any, otherwise null.
@@ -500,7 +501,6 @@ open class ContainerShop : Shop {
             Util.debugLog("Dupe unload request, canceled.")
             return
         }
-        inventoryPreview?.close()
         displayItem?.remove()
         update()
         loaded = false
@@ -759,8 +759,6 @@ open class ContainerShop : Shop {
 
     override fun refresh() {
         Util.ensureThread(false)
-        inventoryPreview?.close()
-        inventoryPreview = null
         displayItem?.remove()
         if (plugin.isDisplayEnabled && !disableDisplay) {
             // ダブルチェストの状態と隣のショップを更新する
@@ -1173,10 +1171,15 @@ open class ContainerShop : Shop {
             update()
         }
 
-    @Suppress("DEPRECATION")
     override fun openPreview(player: Player) {
-        val preview = inventoryPreview ?: InventoryPreview(plugin, item.clone(), player.locale).also { inventoryPreview = it }
-        preview.show(player)
+        Util.ensureThread(false)
+        if (player.isSleeping) return
+        val preview = item.clone()
+        if (Util.fireCancellableEvent(ShopInventoryPreviewEvent(player, preview))) {
+            Util.debugLog("Inventory preview was canceled by a plugin.")
+            return
+        }
+        NegiShopInventory.openPreview(plugin, player, preview)
     }
 
     override fun saveToInfoStorage(): ShopInfoStorage = ShopInfoStorage(

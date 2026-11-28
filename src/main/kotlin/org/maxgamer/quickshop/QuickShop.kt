@@ -67,7 +67,6 @@ import org.maxgamer.quickshop.listener.BlockListener
 import org.maxgamer.quickshop.listener.ChatListener
 import org.maxgamer.quickshop.listener.ChunkListener
 import org.maxgamer.quickshop.listener.ClearLaggListener
-import org.maxgamer.quickshop.listener.CustomInventoryListener
 import org.maxgamer.quickshop.listener.DisplayProtectionListener
 import org.maxgamer.quickshop.listener.EconomySetupListener
 import org.maxgamer.quickshop.listener.InternalListener
@@ -893,7 +892,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         WorldListener(this).register()
         ChatListener(this).register()
         ChunkListener(this).register()
-        CustomInventoryListener(this).register()
         ShopProtectionListener(this, shopCache).register()
         PluginListener(this).register()
         InternalListener(this).register()
