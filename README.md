@@ -88,7 +88,7 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 
 ## Fork development / このフォークの開発状況
 
-**English.** The badges above describe the original project. This fork targets Minecraft 1.20–26.3 and builds with Maven and JDK 25. The plugin targets Java 17 bytecode. Paper 26.3 runs on Java 25 and is the primary startup verification target. Folia 26.3 has passed an isolated startup check with a temporary Folia manifest. Production Folia support and earlier Minecraft versions still need verification.
+**English.** The badges above describe the original project. This fork targets Minecraft 1.20–26.3 and builds with Maven and JDK 25. The plugin targets Java 17 bytecode. Startup was verified on Paper 1.20.6 and 26.3 with Java 25. Folia 26.3 has passed an isolated startup check with a temporary Folia manifest. Production Folia support and the rest of the version range still need verification.
 
 - Build with `mvn -Dmaven.test.skip=true clean package`. The plugin is `target/QuickShop.jar`.
 - Place the JAR in the server's `plugins/` directory. The default economy configuration uses Vault and a Vault-compatible economy provider.
@@ -97,7 +97,7 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 - Keep a copy of the existing QuickShop data directory before upgrading. The database and item formats are retained, with migration verification pending.
 - The original authors and contributors retain their attribution. See the [GPL license](LICENSE) and [upstream project](https://github.com/PotatoCraft-Studio/QuickShop-Reremake).
 
-**日本語。** 冒頭のバッジは上流プロジェクトの情報を示す。このフォークの対応目標は Minecraft 1.20〜26.3 で、ビルドには JDK 25 を使い、プラグインの出力は Java 17 向けとする。Paper 26.3 は Java 25 で起動を確認した。Folia 26.3 では検証用の記述子を使って起動を確認した段階であり、正式対応と旧バージョンの検証は今後の作業となる。
+**日本語。** 冒頭のバッジは上流プロジェクトの情報を示す。このフォークの対応目標は Minecraft 1.20〜26.3 で、ビルドには JDK 25 を使い、プラグインの出力は Java 17 向けとする。Paper 1.20.6 と 26.3 は Java 25 で起動を確認した。Folia 26.3 では検証用の記述子を使って起動を確認した段階であり、正式対応とほかのバージョンの検証が残っている。
 
 - Maven で `mvn -Dmaven.test.skip=true clean package` を実行する。生成物は `target/QuickShop.jar`。
 - JAR をサーバーの `plugins/` に置く。既定の経済設定では Vault と対応する経済プラグインを使う。
