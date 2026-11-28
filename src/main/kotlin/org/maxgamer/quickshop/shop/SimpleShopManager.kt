@@ -248,14 +248,15 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     private fun createShop(shop: Shop, info: Info, fee: EconomyTransaction?): Boolean {
         Util.ensureThread(false)
-        val player = plugin.server.getPlayer(shop.owner)
-            ?: throw IllegalStateException("The owner creating the shop is offline or not exist")
+        check(Bukkit.isOwnedByCurrentRegion(shop.location)) { "createShop must run on the shop's region" }
+        val playerId = shop.owner
+        if (plugin.server.getPlayer(playerId) == null) return false
         val signBlock = info.signBlock
         if (signBlock != null && autoSign) {
-            if (signBlock.type.isAir || signBlock.type == Material.WATER) {
+            if (Bukkit.isOwnedByCurrentRegion(signBlock) && (signBlock.type.isAir || signBlock.type == Material.WATER)) {
                 processWaterLoggedSign(shop.location.block, signBlock)
             } else if (!plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
-                plugin.text().of(player, "failed-to-put-sign").send()
+                plugin.text().of(playerId, "failed-to-put-sign").send()
                 Util.debugLog("Sign cannot placed cause no enough space(Not air block)")
                 return false
             }
@@ -277,7 +278,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                     }
                 }
             }
-            player.scheduler.run(plugin, { plugin.text().of(player, "shop-creation-failed").send() }, null)
+            plugin.text().of(playerId, "shop-creation-failed").send()
         }
         return true
     }
@@ -419,11 +420,6 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             }
             when (info.action) {
                 ShopAction.CREATE, ShopAction.CREATE_TYPE_INPUT -> {
-                    // 作成はブロック・保護プラグインの確認でプレイヤーと位置を同時に扱うため、同じリージョンにいる場合に限る
-                    if (!Bukkit.isOwnedByCurrentRegion(location)) {
-                        plugin.text().of(p, "not-looking-at-shop").send()
-                        return@Runnable
-                    }
                     if (info.action == ShopAction.CREATE) actionCreate(p, info, finalMessage) else selectCreateType(p, info, finalMessage)
                 }
                 ShopAction.BUY -> actionTrade(p, info, finalMessage)
@@ -590,9 +586,12 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     fun actionCreate(p: Player, info: Info, message: String) {
         Util.ensureThread(false)
+        check(Bukkit.isOwnedByCurrentRegion(p)) { "actionCreate must start on the player's thread" }
         val permissions = QuickShop.getPermissionManager()
-        val permission = if (info.shopType == ShopType.BUYING) "quickshop.create.buy" else "quickshop.create.sell"
-        if (!info.isBypassed && !permissions.hasPermission(p, permission)) {
+        val type = info.shopType
+        val permission = if (type == ShopType.BUYING) "quickshop.create.buy" else "quickshop.create.sell"
+        val bypass = info.isBypassed
+        if (!bypass && !permissions.hasPermission(p, permission)) {
             plugin.text().of(p, "no-permission").send()
             return
         }
@@ -601,110 +600,104 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             MsgUtil.sendDirectMessage(p, "Error: Economy system not loaded, type /qs main command to get details.")
             return
         }
-        if (plugin.isAllowStack && !p.hasPermission("quickshop.create.stacks")) {
-            Util.debugLog("Player $p no permission to create stacks shop, forcing creating single item shop")
-            info.item.amount = 1
-        }
-
-        val location = info.location
-        Util.debugLog("Calling for protection check...")
-        // OpenInv 互換のため、バイパス時は保護確認をしない
-        if (!info.isBypassed) {
-            val result = plugin.permissionChecker.canBuild(p, location)
-            if (!result.isSuccess) {
-                plugin.text().of(p, "3rd-plugin-build-check-failed", result.message).send()
-                if (p.hasPermission("quickshop.alert")) {
-                    plugin.text().of(p, "3rd-plugin-build-check-failed-admin", result.message, result.listener).send()
-                }
-                Util.debugLog("Failed to create shop because protection check failed, found:" + result.message)
-                return
-            }
-        }
-        // 作成費の徴収を待っている作成も「既にある」ものとして扱う（同じ場所への二重作成を防ぐ）
-        if (getShop(location) != null || pendingCreations.containsKey(Util.getBlockLocation(location))) {
-            plugin.text().of(p, "shop-already-owned").send()
-            return
-        }
-        if (Util.isBlacklistWorld(location.world)) {
-            plugin.text().of(p, "disabled-in-this-world").send()
-            return
-        }
-        val block = location.block
-        if (Util.isDoubleChest(block.blockData) && !permissions.hasPermission(p, "quickshop.create.double")) {
-            plugin.text().of(p, "no-double-chests").send()
-            return
-        }
-        if (!Util.canBeShop(block)) {
-            plugin.text().of(p, "chest-was-removed").send()
-            return
-        }
-        // FIXME: Need a better impl
-        if (block.type == Material.ENDER_CHEST && !permissions.hasPermission(p, "quickshop.create.enderchest")) return
-
-        if (autoSign) {
-            val signType = info.signBlock?.type
-            val allowWithoutSign = plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")
-            val noSpace = signType == null || (signType != Material.WATER && !signType.isAir)
-            if (noSpace && !allowWithoutSign) {
-                plugin.text().of(p, "failed-to-put-sign").send()
-                return
-            }
-        }
-
-        // 単価
-        val price = try {
-            message.toDouble()
-        } catch (exception: NumberFormatException) {
-            Util.debugLog(exception.message.orEmpty())
+        val price = message.toDoubleOrNull()
+        if (price == null) {
             plugin.text().of(p, "not-a-number", message).send()
             return
         }
-        val priceCheckResult = priceLimiter.check(info.item, price)
+        val item = info.item.clone()
+        val stackAllowed = plugin.isAllowStack && permissions.hasPermission(p, "quickshop.create.stacks")
+        if (plugin.isAllowStack && !stackAllowed) item.amount = 1
+        val priceCheckResult = priceLimiter.check(item, price)
         if (priceCheckResult.status != PriceLimiterStatus.PASS) {
-            priceCheckResult.sendErrorMsg(plugin, p, message, MsgUtil.getTranslateText(info.item))
+            priceCheckResult.sendErrorMsg(plugin, p, message, MsgUtil.getTranslateText(item))
             return
         }
-        // スタックショップが無効なら 1 個単位
-        if (!plugin.isAllowStack) info.item.amount = 1
+        if (!plugin.isAllowStack) item.amount = 1
 
-        val shop = ContainerShop(
-            plugin, location, price, info.item, SimpleShopModerator(p.uniqueId), false, info.shopType,
-            YamlConfiguration(), null, false, null
-        )
-        if (!info.isBypassed) {
-            val result = (plugin.integrationHelper as SimpleIntegrationManager).callIntegrationsCanCreate(p, location)
-            if (!result.isSuccess) {
-                plugin.text().of(p, "integrations-check-failed-create", result.message).send()
-                Util.debugLog("Cancelled by integrations: $result")
-                return
+        val location = info.location.clone()
+        val request = SimpleInfo(location, ShopAction.CREATE, item, info.signBlock, bypass).apply { shopType = type }
+        val playerId = p.uniqueId
+        val canUseDouble = permissions.hasPermission(p, "quickshop.create.double")
+        val canUseEnder = permissions.hasPermission(p, "quickshop.create.enderchest")
+        val protectionAlert = p.hasPermission("quickshop.alert")
+        val createCost = if (permissions.hasPermission(p, "quickshop.bypasscreatefee")) 0.0
+            else plugin.config.getDouble("shop.cost")
+        OwnerThreads.atLocation(plugin, location, {
+            if (plugin.server.getPlayer(playerId) !== p || !Util.isLoaded(location)) return@atLocation
+            if (!checkCreationProtection(p, playerId, request, location, protectionAlert)) return@atLocation
+            if (getShop(location) != null || pendingCreations.containsKey(Util.getBlockLocation(location))) {
+                plugin.text().of(playerId, "shop-already-owned").send()
+                return@atLocation
             }
+            if (Util.isBlacklistWorld(location.world)) {
+                plugin.text().of(playerId, "disabled-in-this-world").send()
+                return@atLocation
+            }
+            val block = location.block
+            if (Util.isDoubleChest(block.blockData) && !canUseDouble) {
+                plugin.text().of(playerId, "no-double-chests").send()
+                return@atLocation
+            }
+            if (!Util.canBeShop(block)) {
+                plugin.text().of(playerId, "chest-was-removed").send()
+                return@atLocation
+            }
+            if (block.type == Material.ENDER_CHEST && !canUseEnder) return@atLocation
+
+            if (autoSign) {
+                val signType = request.signBlock?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.type
+                val noSpace = signType == null || (signType != Material.WATER && !signType.isAir)
+                if (noSpace && !plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
+                    plugin.text().of(playerId, "failed-to-put-sign").send()
+                    return@atLocation
+                }
+            }
+
+            val shop = ContainerShop(plugin, location, price, item, SimpleShopModerator(playerId), false, type,
+                YamlConfiguration(), null, false, null)
+            if (Util.fireCancellableEvent(ShopCreateEvent(shop, playerId))) return@atLocation
+            if (createCost <= 0) {
+                finishCreation(playerId, request, shop, null)
+            } else {
+                chargeCreationFee(p, request, shop, economy, createCost, protectionAlert)
+            }
+        }, { plugin.text().of(playerId, "shop-creation-failed").send() })
+    }
+
+    private fun checkCreationProtection(player: Player, playerId: UUID, info: Info, location: Location, alert: Boolean): Boolean {
+        if (info.isBypassed) return true
+        val ownsPlayer = Bukkit.isOwnedByCurrentRegion(player)
+        val result = if (ownsPlayer) plugin.permissionChecker.canBuild(player, location)
+            else plugin.permissionChecker.canBuildWithoutPlayer(location)
+        if (!result.isSuccess) {
+            plugin.text().of(playerId, "3rd-plugin-build-check-failed", result.message).send()
+            if (alert) plugin.text().of(playerId, "3rd-plugin-build-check-failed-admin", result.message, result.listener).send()
+            return false
         }
-        if (Util.fireCancellableEvent(ShopCreateEvent(shop, p.uniqueId))) {
-            Util.debugLog("Cancelled by plugin")
-            return
+        val integrations = plugin.integrationHelper as SimpleIntegrationManager
+        val integration = if (ownsPlayer) integrations.callIntegrationsCanCreate(player, location)
+            else integrations.canCreateWithoutPlayer()
+        if (!integration.isSuccess) {
+            plugin.text().of(playerId, "integrations-check-failed-create", integration.message).send()
+            return false
         }
-        // 作成費はイベント後に徴収する（キャンセル時に返金が不要になるように）
-        var createCost = plugin.config.getDouble("shop.cost")
-        if (permissions.hasPermission(p, "quickshop.bypasscreatefee")) createCost = 0.0
-        if (createCost <= 0) {
-            finishCreation(p, info, shop, null)
-            return
-        }
-        chargeCreationFee(p, info, shop, economy, createCost)
+        return true
     }
 
     /**
      * 作成費を経済キューで徴収し、成功したらショップの位置を所有するスレッドで作成する。
      * 徴収の間にショップを作れなくなった（ブロックが消えた・別のショップができた・作成者が退出した）場合は返金する。
      */
-    private fun chargeCreationFee(p: Player, info: Info, shop: ContainerShop, economy: AbstractEconomy, createCost: Double) {
+    private fun chargeCreationFee(p: Player, info: Info, shop: ContainerShop, economy: AbstractEconomy,
+                                  createCost: Double, protectionAlert: Boolean) {
         val location = shop.location
         val key = Util.getBlockLocation(location)
-        if (pendingCreations.putIfAbsent(key, p.uniqueId) != null) {
-            plugin.text().of(p, "shop-already-owned").send()
+        val playerId = shop.owner
+        if (pendingCreations.putIfAbsent(key, playerId) != null) {
+            plugin.text().of(playerId, "shop-already-owned").send()
             return
         }
-        val playerId = p.uniqueId
         val world = location.world
         val currency = plugin.currency
         val toTaxAccount = plugin.config.getBoolean("shop.cost-goto-tax-account")
@@ -741,12 +734,13 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                     return@atLocation
                 }
                 val creator = plugin.server.getPlayer(playerId)
-                if (creator == null || getShop(location) != null || !Util.canBeShop(location.block)) {
+                if (creator !== p || getShop(location) != null || !Util.isLoaded(location) || !Util.canBeShop(location.block)
+                    || !checkCreationProtection(p, playerId, info, location, protectionAlert)) {
                     plugin.text().of(playerId, "shop-creation-failed").send()
                     refundFailedCreation(transaction, location)
                     return@atLocation
                 }
-                finishCreation(creator, info, shop, transaction)
+                finishCreation(playerId, info, shop, transaction)
             }, {
                 pendingCreations.remove(key)
                 if (charged) {
@@ -758,16 +752,16 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     }
 
     /** ショップの位置を所有するスレッドで作成を仕上げる。作れなければ作成費を返す */
-    private fun finishCreation(p: Player, info: Info, shop: ContainerShop, fee: EconomyTransaction?) {
+    private fun finishCreation(playerId: UUID, info: Info, shop: ContainerShop, fee: EconomyTransaction?) {
         if (!createShop(shop, info, fee)) {
             refundFailedCreation(fee, shop.location)
             return
         }
-        if (!plugin.config.getBoolean("shop.lock")) plugin.text().of(p, "shops-arent-locked").send()
+        if (!plugin.config.getBoolean("shop.lock")) plugin.text().of(playerId, "shops-arent-locked").send()
         // 隣が買い取りショップなら売値より高くないか知らせる
         if (shop.isDoubleShop) {
             val nextTo = shop.attachedShop
-            if (nextTo != null && nextTo.price > shop.price) plugin.text().of(p, "buying-more-than-selling").send()
+            if (nextTo != null && nextTo.price > shop.price) plugin.text().of(playerId, "buying-more-than-selling").send()
         }
         // ダブルチェストの相方も更新する
         if (shop.isRealDouble) shop.attachedShop?.refresh()

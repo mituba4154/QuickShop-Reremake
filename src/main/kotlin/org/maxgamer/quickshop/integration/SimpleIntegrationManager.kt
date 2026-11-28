@@ -211,6 +211,11 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
         }
     }
 
+    internal fun canCreateWithoutPlayer(): Result {
+        blockedOnFolia.firstOrNull()?.let { return Result(it) }
+        return registered.values.firstOrNull()?.let { Result(it.name) } ?: Result.SUCCESS
+    }
+
     fun callIntegrationsCanCreate(player: Player, location: Location): Result {
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {

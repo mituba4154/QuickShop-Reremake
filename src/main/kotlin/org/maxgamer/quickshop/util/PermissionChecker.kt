@@ -68,6 +68,18 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
         plugin.logger.info("EventManager selected: " + eventManager.javaClass.simpleName)
     }
 
+    /** プレイヤーを所有しないスレッドでは、Player を渡す保護 API や疑似イベントを実行しない。 */
+    internal fun canBuildWithoutPlayer(location: Location): CheckResult {
+        if (location.world.name in plugin.config.getStringList("shop.protection-checking-blacklist")) return CheckResult.SUCCESS
+        if (plugin.lwcPlugin != null) return CheckResult("LWC")
+        if (plugin.blocksHubPlugin != null) return CheckResult("BlocksHub")
+        if (!usePermissionChecker) return CheckResult.SUCCESS
+        val listener = BlockBreakEvent.getHandlerList().registeredListeners.firstOrNull {
+            it.plugin !== plugin && it.plugin.isEnabled
+        }
+        return if (listener == null) CheckResult.SUCCESS else CheckResult(listener.plugin.name)
+    }
+
     /**
      * Check player can build in target location
      *

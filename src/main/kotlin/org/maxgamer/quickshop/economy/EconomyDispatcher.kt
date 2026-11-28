@@ -20,11 +20,14 @@
 package org.maxgamer.quickshop.economy
 
 import org.bukkit.Bukkit
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.plugin.Plugin
 import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Supplier
@@ -51,11 +54,16 @@ import java.util.logging.Level
  */
 class EconomyDispatcher(private val plugin: Plugin) {
     private val queue = ConcurrentLinkedQueue<Job<*>>()
+    private val queueSlots = Semaphore(MAX_QUEUED)
+
+    @Volatile
+    private var active: Job<*>? = null
+    private var watchdog: ScheduledTask? = null
     private val drainScheduled = AtomicBoolean()
     private val draining = AtomicBoolean()
 
     @Volatile
-    private var stopped = false
+    private var stopped = true
 
     /**
      * [task] をキューに積む。停止後・プラグイン無効化後は実行せず、[CancellationException] で完了する。
@@ -66,10 +74,14 @@ class EconomyDispatcher(private val plugin: Plugin) {
             job.future.completeExceptionally(CancellationException("The QuickShop economy queue is stopped: $description"))
             return job.future
         }
+        if (active?.stalled?.get() == true || !queueSlots.tryAcquire()) {
+            job.future.completeExceptionally(RejectedExecutionException("The QuickShop economy queue cannot accept: $description"))
+            return job.future
+        }
         queue.add(job)
-        if (stopped && queue.remove(job)) {
-            // stop() と入れ違いになった。積んだままだと誰も完了させない
-            job.future.completeExceptionally(CancellationException("The QuickShop economy queue is stopped: $description"))
+        if ((stopped || active?.stalled?.get() == true) && queue.remove(job)) {
+            queueSlots.release()
+            job.future.completeExceptionally(CancellationException("The QuickShop economy queue is unavailable: $description"))
             return job.future
         }
         if (!Util.isFolia() && Bukkit.isPrimaryThread()) {
@@ -88,6 +100,16 @@ class EconomyDispatcher(private val plugin: Plugin) {
         // 無効化時に予約済みの処理がスケジューラごと取り消されていると、予約中の印が残って二度と処理されなくなる
         drainScheduled.set(false)
         stopped = false
+        watchdog?.cancel()
+        watchdog = Bukkit.getAsyncScheduler().runAtFixedRate(plugin, {
+            val job = active ?: return@runAtFixedRate
+            if (System.nanoTime() - job.startedAt < CALL_TIMEOUT_NANOS || !job.stalled.compareAndSet(false, true)) {
+                return@runAtFixedRate
+            }
+            plugin.logger.severe("QuickShop economy call has not returned after 30 seconds: ${job.description}. " +
+                "Economy admission is suspended. The call may have changed balances. Check the economy provider before taking action.")
+            rejectQueued("An economy call has stalled")
+        }, 1, 1, TimeUnit.SECONDS)
     }
 
     /**
@@ -96,10 +118,17 @@ class EconomyDispatcher(private val plugin: Plugin) {
      */
     fun stop(): Int {
         stopped = true
+        watchdog?.cancel()
+        watchdog = null
+        return rejectQueued("QuickShop is shutting down")
+    }
+
+    private fun rejectQueued(reason: String): Int {
         var cancelled = 0
         while (true) {
             val job = queue.poll() ?: break
-            job.future.completeExceptionally(CancellationException("QuickShop is shutting down: ${job.description}"))
+            queueSlots.release()
+            job.future.completeExceptionally(CancellationException("$reason: ${job.description}"))
             cancelled++
         }
         return cancelled
@@ -130,7 +159,21 @@ class EconomyDispatcher(private val plugin: Plugin) {
         try {
             while (!stopped) {
                 val job = queue.poll() ?: break
-                job.run()
+                queueSlots.release()
+                if (stopped) {
+                    job.future.completeExceptionally(CancellationException("QuickShop is shutting down: ${job.description}"))
+                    break
+                }
+                job.startedAt = System.nanoTime()
+                active = job
+                try {
+                    job.run()
+                } finally {
+                    active = null
+                    if (job.stalled.get() && !stopped) {
+                        plugin.logger.info("The stalled economy call returned: ${job.description}. Economy admission resumed.")
+                    }
+                }
                 if (System.nanoTime() - start > budgetNanos) break
             }
         } finally {
@@ -141,6 +184,8 @@ class EconomyDispatcher(private val plugin: Plugin) {
 
     private inner class Job<T>(val description: String, private val task: Supplier<T>) {
         val future = CompletableFuture<T>()
+        val stalled = AtomicBoolean()
+        var startedAt = 0L
 
         fun run() {
             val value = try {
@@ -155,6 +200,8 @@ class EconomyDispatcher(private val plugin: Plugin) {
     }
 
     companion object {
+        private const val MAX_QUEUED = 256
+        private val CALL_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(30)
         private val TICK_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(40)
     }
 }
