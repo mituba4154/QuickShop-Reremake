@@ -88,6 +88,6 @@ class PluginListener(plugin: QuickShop) : AbstractQSListener(plugin) {
     override fun reloadModule(): ReloadResult = ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
 
     private companion object {
-        val COMPATIBILITY_MODULE_LIST: Set<String> = SimpleCompatibilityManager.getModuleMapping().keys
+        val COMPATIBILITY_MODULE_LIST: Set<String> = SimpleCompatibilityManager.moduleMapping.keys
     }
 }
