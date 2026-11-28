@@ -21,6 +21,7 @@ package org.maxgamer.quickshop.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.logging.Level;
 
 public class DatabaseConnection implements AutoCloseable {
 
@@ -44,14 +45,32 @@ public class DatabaseConnection implements AutoCloseable {
         }
     }
 
+    /**
+     * 未使用の接続を閉じる。使用中なら {@link ConnectionIsUsingException} を投げ、貸し出し状態には触れない。
+     */
     @Override
     public void close() {
+        // markUsing が失敗した場合は他者が使用中なので、release せずに例外を伝える。
         markUsing();
         try {
-            connection.close();
-        } catch (SQLException ignored) {
+            closeQuietly();
         } finally {
             release();
+        }
+    }
+
+    /**
+     * 返却されないまま停止処理に入った接続を、貸し出し状態に関係なく閉じる。
+     */
+    void forceClose() {
+        closeQuietly();
+    }
+
+    private void closeQuietly() {
+        try {
+            connection.close();
+        } catch (SQLException failure) {
+            databaseCore.getPlugin().getLogger().log(Level.WARNING, "Could not close the database connection cleanly", failure);
         }
     }
 

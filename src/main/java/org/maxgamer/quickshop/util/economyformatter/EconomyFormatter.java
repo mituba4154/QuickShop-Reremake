@@ -94,7 +94,7 @@ public class EconomyFormatter implements Reloadable {
         if (shop != null) {
             return format(n, internalFormat, world, shop.getCurrency());
         } else {
-            return format(n, internalFormat, world, (Shop) null);
+            return format(n, internalFormat, world, (String) null);
         }
     }
 

@@ -25,6 +25,7 @@ import org.maxgamer.quickshop.QuickShop;
 
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -89,14 +90,19 @@ public class MySQLCore extends AbstractDatabaseCore {
     @Override
     synchronized void close() {
         markClosed();
-        for (DatabaseConnection connection : POOL) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECTION_WAIT_TIMEOUT_MILLIS);
+        for (int i = 0; i < POOL.size(); i++) {
+            DatabaseConnection connection = POOL.get(i);
             if (connection == null) {
                 continue;
             }
-            while (connection.isUsing()) {
-                waitForConnection();
+            if (!awaitRelease(connection, deadline)) {
+                plugin.getLogger().warning("A MySQL connection was not released before shutdown; closing it anyway.");
+                connection.forceClose();
+            } else {
+                connection.close();
             }
-            connection.close();
+            POOL.set(i, null);
         }
     }
 

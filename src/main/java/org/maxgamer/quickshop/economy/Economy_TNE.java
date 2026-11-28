@@ -47,7 +47,7 @@ public class Economy_TNE extends AbstractEconomy {
 
     @Getter
     @Setter
-    private TNEAPI api;
+    private volatile TNEAPI api;
 
     public Economy_TNE(@NotNull QuickShop plugin) {
         super();
@@ -90,8 +90,7 @@ public class Economy_TNE extends AbstractEconomy {
      */
     @Override
     public boolean deposit(@NotNull UUID name, double amount, @NotNull World world, @Nullable String currency) {
-        deposit(PlayerFinder.findOfflinePlayerByUUID(name), amount, world, currency);
-        return false;
+        return deposit(PlayerFinder.findOfflinePlayerByUUID(name), amount, world, currency);
     }
 
     /**
@@ -108,10 +107,13 @@ public class Economy_TNE extends AbstractEconomy {
             return false;
         }
         BigDecimal decimal = BigDecimal.valueOf(amount);
-        if (!this.api.canAddHoldings(trader.getUniqueId().toString(), decimal, getCurrency(world, currency), world.getName())) {
-            return false;
-        }
-        return this.api.addHoldings(trader.getUniqueId().toString(), decimal, getCurrency(world, currency), world.getName());
+        return EconomyLock.withLock(() -> {
+            TNECurrency tneCurrency = getCurrency(world, currency);
+            if (!this.api.canAddHoldings(trader.getUniqueId().toString(), decimal, tneCurrency, world.getName())) {
+                return false;
+            }
+            return this.api.addHoldings(trader.getUniqueId().toString(), decimal, tneCurrency, world.getName());
+        }, () -> false);
     }
 
 
@@ -156,11 +158,14 @@ public class Economy_TNE extends AbstractEconomy {
         if (!isValid()) {
             return 0.0;
         }
-        if (getCurrency(world, currency) != null) {
-            return this.api.getHoldings(player.getName(), getCurrency(world, currency)).doubleValue();
-        } else {
-            return this.api.getHoldings(player.getName(), world.getName()).doubleValue();
-        }
+        return EconomyLock.withLock(() -> {
+            TNECurrency tneCurrency = getCurrency(world, currency);
+            if (tneCurrency != null) {
+                return this.api.getHoldings(player.getName(), tneCurrency).doubleValue();
+            } else {
+                return this.api.getHoldings(player.getName(), world.getName()).doubleValue();
+            }
+        }, () -> 0.0);
     }
 
     /**
@@ -190,10 +195,13 @@ public class Economy_TNE extends AbstractEconomy {
             return false;
         }
         BigDecimal decimal = BigDecimal.valueOf(amount);
-        if (!this.api.canRemoveHoldings(trader.getUniqueId().toString(), decimal, getCurrency(world, currency), world.getName())) {
-            return false;
-        }
-        return this.api.removeHoldings(trader.getUniqueId().toString(), decimal, getCurrency(world, currency), world.getName());
+        return EconomyLock.withLock(() -> {
+            TNECurrency tneCurrency = getCurrency(world, currency);
+            if (!this.api.canRemoveHoldings(trader.getUniqueId().toString(), decimal, tneCurrency, world.getName())) {
+                return false;
+            }
+            return this.api.removeHoldings(trader.getUniqueId().toString(), decimal, tneCurrency, world.getName());
+        }, () -> false);
     }
 
     /**

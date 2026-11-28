@@ -55,7 +55,7 @@ public class Economy_Reserve extends AbstractEconomy {
     @Getter
     @Setter
     @Nullable
-    private EconomyAPI reserve = null;
+    private volatile EconomyAPI reserve = null;
 
     /**
      * @param plugin Main instance
@@ -94,7 +94,7 @@ public class Economy_Reserve extends AbstractEconomy {
     @Override
     public boolean deposit(@NotNull UUID name, double amount, @NotNull World world, @Nullable String currency) {
         try {
-            return Objects.requireNonNull(reserve).addHoldings(name, BigDecimal.valueOf(amount), world.getName(), currency);
+            return EconomyLock.withLock(() -> Objects.requireNonNull(reserve).addHoldings(name, BigDecimal.valueOf(amount), world.getName(), currency), () -> false);
         } catch (Exception throwable) {
 
             plugin.getLogger().log(Level.WARNING, errorMsg, throwable);
@@ -145,7 +145,7 @@ public class Economy_Reserve extends AbstractEconomy {
     @Deprecated
     public double getBalance(@NotNull UUID name, @NotNull World world, @Nullable String currency) {
         try {
-            return Objects.requireNonNull(reserve).getHoldings(name, world.getName(), currency).doubleValue();
+            return EconomyLock.withLock(() -> Objects.requireNonNull(reserve).getHoldings(name, world.getName(), currency).doubleValue(), () -> 0.0);
         } catch (Exception throwable) {
 
             plugin.getLogger().log(Level.WARNING, errorMsg, throwable);
@@ -172,7 +172,7 @@ public class Economy_Reserve extends AbstractEconomy {
     @Deprecated
     public boolean transfer(@NotNull UUID from, @NotNull UUID to, double amount, @NotNull World world, @Nullable String currency) {
         try {
-            return Objects.requireNonNull(reserve).transferHoldings(from, to, BigDecimal.valueOf(amount), world.getName(), currency);
+            return EconomyLock.withLock(() -> Objects.requireNonNull(reserve).transferHoldings(from, to, BigDecimal.valueOf(amount), world.getName(), currency), () -> false);
         } catch (Exception throwable) {
 
             plugin.getLogger().log(Level.WARNING, errorMsg, throwable);
@@ -190,7 +190,7 @@ public class Economy_Reserve extends AbstractEconomy {
     @Override
     public boolean withdraw(@NotNull UUID name, double amount, @NotNull World world, @Nullable String currency) {
         try {
-            return Objects.requireNonNull(reserve).removeHoldings(name, BigDecimal.valueOf(amount));
+            return EconomyLock.withLock(() -> Objects.requireNonNull(reserve).removeHoldings(name, BigDecimal.valueOf(amount)), () -> false);
         } catch (Exception throwable) {
 
             plugin.getLogger().log(Level.WARNING, errorMsg, throwable);

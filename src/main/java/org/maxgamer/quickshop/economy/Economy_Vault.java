@@ -57,9 +57,10 @@ public class Economy_Vault extends AbstractEconomy implements Listener {
     @Getter
     @Setter
     @Nullable
-    private net.milkbowl.vault.economy.Economy vault;
+    private volatile net.milkbowl.vault.economy.Economy vault;
     @Nullable
-    private String lastError = null;
+    private volatile String lastError = null;
+    private boolean listenerRegistered;
 
 
     public Economy_Vault(@NotNull QuickShop plugin) {
@@ -107,8 +108,12 @@ public class Economy_Vault extends AbstractEconomy implements Listener {
         } else {
             plugin.getLogger().info("Using economy system: " + this.vault.getName());
         }
-        plugin.getServer().getPluginManager().registerEvents(this, plugin);
-        Util.debugLog("Economy service listener was registered.");
+        // サービスの登録・解除のたびに呼ばれるので、リスナーの重複登録を避ける。
+        if (!listenerRegistered) {
+            plugin.getServer().getPluginManager().registerEvents(this, plugin);
+            listenerRegistered = true;
+            Util.debugLog("Economy service listener was registered.");
+        }
         return true;
     }
 
@@ -142,6 +147,10 @@ public class Economy_Vault extends AbstractEconomy implements Listener {
         if (!isValid()) {
             return false;
         }
+        return EconomyLock.withLock(() -> depositLocked(trader, amount), () -> false);
+    }
+
+    private boolean depositLocked(@NotNull OfflinePlayer trader, double amount) {
         try {
             EconomyResponse response = Objects.requireNonNull(this.vault).depositPlayer(trader, amount);
             if(response.transactionSuccess())
@@ -203,13 +212,15 @@ public class Economy_Vault extends AbstractEconomy implements Listener {
         if (player.getName() == null) {
             return 0.0;
         }
-        try {
-            return Objects.requireNonNull(this.vault).getBalance(player);
-        } catch (Exception t) {
+        return EconomyLock.withLock(() -> {
+            try {
+                return Objects.requireNonNull(this.vault).getBalance(player);
+            } catch (Exception t) {
 
-            plugin.getLogger().log(Level.WARNING, String.format(ERROR_MESSAGE, getProviderName()), t);
-            return 0.0;
-        }
+                plugin.getLogger().log(Level.WARNING, String.format(ERROR_MESSAGE, getProviderName()), t);
+                return 0.0;
+            }
+        }, () -> 0.0);
     }
 
     @Override
@@ -225,6 +236,11 @@ public class Economy_Vault extends AbstractEconomy implements Listener {
         if (!isValid()) {
             return false;
         }
+        // 残高確認と引き落としの間に別の取引が割り込まないようにする。
+        return EconomyLock.withLock(() -> withdrawLocked(trader, amount, world, currency), () -> false);
+    }
+
+    private boolean withdrawLocked(@NotNull OfflinePlayer trader, double amount, @NotNull World world, @Nullable String currency) {
         try {
             if ((!allowLoan) && (getBalance(trader, world, currency) < amount)) {
                 return false;

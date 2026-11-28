@@ -27,18 +27,38 @@ class DatabaseTask @JvmOverloads constructor(
     private val statement: String,
     private val task: Task = Task {}
 ) {
+    /**
+     * 文を実行し、結果に応じて [Task.onSuccess] / [Task.onFailed] を呼ぶ。
+     */
     fun run(connection: Connection) {
-        try {
-            connection.prepareStatement(statement).use { prepared ->
-                task.edit(prepared)
-                prepared.execute()
-            }
-        } catch (exception: SQLException) {
-            task.onFailed(exception)
-            return
+        val failure = execute(connection)
+        if (failure == null) {
+            notifySuccess()
+        } else {
+            notifyFailed(failure)
         }
-        task.onSuccess()
     }
+
+    /**
+     * 文を実行するだけでコールバックは呼ばない。失敗した場合はその例外を返す。
+     * キュー処理でコミット結果が確定してから通知するために使う。
+     * [Task.edit] 内の実行時例外（ワールド未ロードなど）も失敗として扱い、呼び出し元へ漏らさない。
+     */
+    fun execute(connection: Connection): SQLException? = try {
+        connection.prepareStatement(statement).use { prepared ->
+            task.edit(prepared)
+            prepared.execute()
+        }
+        null
+    } catch (exception: SQLException) {
+        exception
+    } catch (exception: RuntimeException) {
+        SQLException("Database task failed before completing: $statement", exception)
+    }
+
+    fun notifySuccess() = task.onSuccess()
+
+    fun notifyFailed(exception: SQLException) = task.onFailed(exception)
 
     override fun toString(): String = "DatabaseTask(statement=$statement, task=$task)"
 

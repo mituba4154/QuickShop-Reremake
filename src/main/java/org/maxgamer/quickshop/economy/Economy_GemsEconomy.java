@@ -87,13 +87,15 @@ public class Economy_GemsEconomy extends AbstractEconomy {
     }
 
     private boolean changeBalance(Method operation, UUID owner, double amount, String currency) {
-        try {
-            operation.invoke(api, owner, amount, getCurrency(currency));
-            return true;
-        } catch (ReflectiveOperationException exception) {
-            plugin.getLogger().log(Level.WARNING, "GemsEconomy balance change failed", exception);
-            return false;
-        }
+        return EconomyLock.withLock(() -> {
+            try {
+                operation.invoke(api, owner, amount, getCurrency(currency));
+                return true;
+            } catch (ReflectiveOperationException exception) {
+                plugin.getLogger().log(Level.WARNING, "GemsEconomy balance change failed", exception);
+                return false;
+            }
+        }, () -> false);
     }
 
     /**
@@ -160,12 +162,14 @@ public class Economy_GemsEconomy extends AbstractEconomy {
         if (!isValid()) {
             return 0.0;
         }
-        try {
-            return ((Number) balance.invoke(api, name, getCurrency(currency))).doubleValue();
-        } catch (ReflectiveOperationException exception) {
-            plugin.getLogger().log(Level.WARNING, "GemsEconomy balance lookup failed", exception);
-            return Double.NaN;
-        }
+        return EconomyLock.withLock(() -> {
+            try {
+                return ((Number) balance.invoke(api, name, getCurrency(currency))).doubleValue();
+            } catch (ReflectiveOperationException exception) {
+                plugin.getLogger().log(Level.WARNING, "GemsEconomy balance lookup failed", exception);
+                return Double.NaN;
+            }
+        }, () -> Double.NaN);
     }
 
     /**
@@ -193,10 +197,13 @@ public class Economy_GemsEconomy extends AbstractEconomy {
         if (!isValid()) {
             return false;
         }
-        if (!allowLoan && !(getBalance(name, world, currency) >= amount)) {
-            return false;
-        }
-        return changeBalance(withdraw, name, amount, currency);
+        // 残高確認と引き落としの間に別の取引が割り込まないようにする。
+        return EconomyLock.withLock(() -> {
+            if (!allowLoan && !(getBalance(name, world, currency) >= amount)) {
+                return false;
+            }
+            return changeBalance(withdraw, name, amount, currency);
+        }, () -> false);
     }
 
     /**

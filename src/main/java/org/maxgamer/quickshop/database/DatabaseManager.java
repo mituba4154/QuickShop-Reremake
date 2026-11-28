@@ -38,6 +38,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.util.AbstractMap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -75,7 +79,8 @@ public class DatabaseManager implements Reloadable {
         this.warningSender = new WarningSender(plugin, 600000);
         this.database = dbCore;
         try {
-            validateIdentifier(dbCore.getTablePrefix() + "shops");
+            // 最も長いテーブル名で検証し、全テーブル名が識別子の制約に収まることを保証する。
+            validateIdentifier(dbCore.getTablePrefix() + "external_cache");
         } catch (SQLException failure) {
             throw new ConnectionException("Invalid database table prefix. Use letters, digits, and underscores.");
         }
@@ -110,10 +115,22 @@ public class DatabaseManager implements Reloadable {
         }
     }
 
+    /**
+     * SQL 識別子（テーブル名・列名）を検証する。英数字とアンダースコアのみ、64 文字以内（MySQL の上限）。
+     */
     static void validateIdentifier(String identifier) throws SQLException {
-        if (!identifier.matches("[A-Za-z0-9_]+")) {
+        if (identifier == null || !identifier.matches("[A-Za-z0-9_]{1,64}")) {
             throw new SQLException("Invalid database identifier");
         }
+    }
+
+    /**
+     * 識別子を検証し、バッククォートで引用して返す。
+     * MySQL の既定 sql_mode ではダブルクォートが識別子にならないため、MySQL と SQLite の両方が受け付けるバッククォートを使う。
+     */
+    static String quoteIdentifier(String identifier) throws SQLException {
+        validateIdentifier(identifier);
+        return "`" + identifier + "`";
     }
 
     /**
@@ -148,13 +165,13 @@ public class DatabaseManager implements Reloadable {
      * @throws SQLException If the database isn't connected
      */
     public boolean hasColumn(@NotNull String table, @NotNull String column) throws SQLException {
-        validateIdentifier(table);
+        String quotedTable = quoteIdentifier(table);
         if (!hasTable(table)) {
             return false;
         }
 
         DatabaseConnection connection = database.getConnection();
-        String query = "SELECT * FROM " + table + " LIMIT 1";
+        String query = "SELECT * FROM " + quotedTable + " LIMIT 1";
         boolean match = false;
         try (PreparedStatement ps = connection.get().prepareStatement(query); ResultSet rs = ps.executeQuery()) {
             ResultSetMetaData metaData = rs.getMetaData();
@@ -174,11 +191,16 @@ public class DatabaseManager implements Reloadable {
 
     /**
      * Internal method, runTasks in queue.
+     * <p>
+     * キュー内のタスクを一つのトランザクションで実行する。各タスクの成否通知はコミット結果が確定してから行い、
+     * コミットに失敗した場合や処理が中断した場合はロールバックして、成功扱いだったタスクにも失敗を通知する。
      */
     private synchronized void runTask() { // synchronized for QUICKSHOP-WX
         if (sqlQueue.isEmpty()) {
             return;
         }
+        List<DatabaseTask> succeeded = new ArrayList<>();
+        List<Map.Entry<DatabaseTask, SQLException>> failed = new ArrayList<>();
         DatabaseConnection dbconnection = this.database.getConnection();
         try {
             if (!dbconnection.isValid()) {
@@ -196,7 +218,16 @@ public class DatabaseManager implements Reloadable {
                     break;
                 }
 
-                task.run(connection);
+                SQLException failure = task.execute(connection);
+                if (failure == null) {
+                    succeeded.add(task);
+                } else {
+                    failed.add(new AbstractMap.SimpleImmutableEntry<>(task, failure));
+                    if (isTransactionRolledBack(failure)) {
+                        // デッドロック等でトランザクション全体が巻き戻された。以降をコミットすると前段だけが失われる。
+                        throw failure;
+                    }
+                }
                 long tookTime = timer.stopAndGetTimePassed();
                 if (tookTime > 300) {
                     warningSender.sendWarn(
@@ -205,10 +236,8 @@ public class DatabaseManager implements Reloadable {
                                     + "ms) to execute the task, it may cause the network connection with MySQL server or just MySQL server too slow, change to a better MySQL server or switch to a local SQLite database!");
                 }
             }
-            if (!connection.getAutoCommit()) {
-                connection.commit();
-                connection.setAutoCommit(true);
-            }
+            connection.commit();
+            connection.setAutoCommit(true);
             long tookTime = ctimer.stopAndGetTimePassed();
             if (tookTime > 5500) {
                 warningSender.sendWarn(
@@ -227,15 +256,46 @@ public class DatabaseManager implements Reloadable {
             } catch (SQLException rollbackFailure) {
                 failure.addSuppressed(rollbackFailure);
                 try {
+                    // 状態の分からない接続は閉じ、次回の取得で作り直させる。
                     connection.close();
                 } catch (SQLException closeFailure) {
                     failure.addSuppressed(closeFailure);
                 }
             }
-            plugin.getLogger().log(Level.WARNING, "Could not flush queued database writes", failure);
+            SQLException cause = failure instanceof SQLException
+                    ? (SQLException) failure
+                    : new SQLException("Queued database writes were rolled back", failure);
+            for (DatabaseTask task : succeeded) {
+                failed.add(new AbstractMap.SimpleImmutableEntry<>(task, cause));
+            }
+            succeeded.clear();
+            plugin.getLogger().log(Level.WARNING, "Could not flush queued database writes; " + failed.size() + " write(s) were rolled back", failure);
         } finally {
             dbconnection.release();
         }
+        // コールバックは接続を返却してから呼ぶ。コールバック内で DB を使っても接続待ちにならない。
+        for (DatabaseTask task : succeeded) {
+            try {
+                task.notifySuccess();
+            } catch (RuntimeException callbackFailure) {
+                plugin.getLogger().log(Level.WARNING, "A database task success callback failed", callbackFailure);
+            }
+        }
+        for (Map.Entry<DatabaseTask, SQLException> entry : failed) {
+            try {
+                entry.getKey().notifyFailed(entry.getValue());
+            } catch (RuntimeException callbackFailure) {
+                plugin.getLogger().log(Level.WARNING, "A database task failure callback failed", callbackFailure);
+            }
+        }
+    }
+
+    /**
+     * SQLState クラス 40（トランザクションのロールバック）かどうか。
+     */
+    private static boolean isTransactionRolledBack(SQLException failure) {
+        String state = failure.getSQLState();
+        return state != null && state.startsWith("40");
     }
 
     /**

@@ -26,6 +26,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.event.EconomyCommitEvent;
+import org.maxgamer.quickshop.economy.EconomyLock;
 import org.maxgamer.quickshop.economy.Trader;
 import org.maxgamer.quickshop.util.CalculateUtil;
 import org.maxgamer.quickshop.util.JsonUtil;
@@ -35,6 +36,7 @@ import org.maxgamer.quickshop.util.logging.container.EconomyTransactionLog;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.logging.Level;
 
 @Getter
 public class EconomyTransaction {
@@ -67,7 +69,7 @@ public class EconomyTransaction {
     private boolean taxReclaimed;
     @Nullable
     @Getter
-    private String lastError = null;
+    private volatile String lastError = null;
 
 
     /**
@@ -184,38 +186,70 @@ public class EconomyTransaction {
             this.lastError = "Plugin cancelled this transaction.";
             return false;
         }
-
-        if (from != null && !allowLoan) {
-            double balance = core.getBalance(from, world, currency);
-            if (!Double.isFinite(balance) || balance < amount) {
-                this.lastError = "Source account has insufficient or invalid balance";
+        // 残高確認から入出金までを直列化し、別スレッドの取引が間に割り込まないようにする。
+        // 外部経済プロバイダーのスレッド安全性は仮定しない。コールバックはロックを放してから呼ぶ。
+        CommitOutcome outcome = EconomyLock.withLock(this::commitLocked, () -> {
+            this.lastError = "Timed out waiting for other economy transactions to finish.";
+            return CommitOutcome.FAILED;
+        });
+        switch (outcome) {
+            case FAILED:
                 callback.onFailed(this);
                 return false;
-            }
-        }
-        steps = TransactionSteps.WITHDRAW;
-        if (from != null && !core.withdraw(from, amount, world, currency)) {
-            this.lastError = "Failed to withdraw " + amount + " from player " + from + " account. LastError: " + core.getLastError();
-            callback.onFailed(this);
-            return false;
-        }
-        steps = TransactionSteps.DEPOSIT;
-        if (to != null && !core.deposit(to, actualAmount, world, currency)) {
-            this.lastError = "Failed to deposit " + actualAmount + " to player " + to + " account. LastError: " + core.getLastError();
-            callback.onFailed(this);
-            return false;
-        }
-        steps = TransactionSteps.TAX;
-        if (tax > 0 && taxer != null) {
-            taxDeposited = core.deposit(taxer, tax, world, currency);
-            if (!taxDeposited) {
-                this.lastError = "Failed to deposit tax account: " + tax + ". LastError: " + core.getLastError();
+            case TAX_FAILED:
                 callback.onTaxFailed(this);
-            }
+                break;
+            default:
+                break;
         }
         steps = TransactionSteps.DONE;
         callback.onSuccess(this);
         return true;
+    }
+
+    private enum CommitOutcome {
+        SUCCESS,
+        TAX_FAILED,
+        FAILED
+    }
+
+    private CommitOutcome commitLocked() {
+        boolean taxFailed = false;
+        try {
+            if (from != null && !allowLoan) {
+                double balance = core.getBalance(from, world, currency);
+                if (!Double.isFinite(balance) || balance < amount) {
+                    this.lastError = "Source account has insufficient or invalid balance";
+                    return CommitOutcome.FAILED;
+                }
+            }
+            steps = TransactionSteps.WITHDRAW;
+            if (from != null && !core.withdraw(from, amount, world, currency)) {
+                this.lastError = "Failed to withdraw " + amount + " from player " + from + " account. LastError: " + core.getLastError();
+                return CommitOutcome.FAILED;
+            }
+            steps = TransactionSteps.DEPOSIT;
+            if (to != null && !core.deposit(to, actualAmount, world, currency)) {
+                this.lastError = "Failed to deposit " + actualAmount + " to player " + to + " account. LastError: " + core.getLastError();
+                return CommitOutcome.FAILED;
+            }
+            steps = TransactionSteps.TAX;
+            if (tax > 0 && taxer != null) {
+                taxDeposited = core.deposit(taxer, tax, world, currency);
+                if (!taxDeposited) {
+                    this.lastError = "Failed to deposit tax account: " + tax + ". LastError: " + core.getLastError();
+                    taxFailed = true;
+                }
+            }
+        } catch (RuntimeException failure) {
+            // プロバイダーの例外は失敗として扱う（戻り値 false と同じ扱いで、ロールバックは呼び出し側が行う）。
+            // 例外を投げた操作が実際に反映されたかは分からないため、管理者が照合できるよう詳細を残す。
+            this.lastError = "Economy provider threw an exception at step " + steps + ": " + failure;
+            plugin.getLogger().log(Level.SEVERE, "Economy provider " + core.getName() + " threw an exception during a transaction at step "
+                    + steps + "; the result of that step is unknown. " + describe(), failure);
+            return CommitOutcome.FAILED;
+        }
+        return taxFailed ? CommitOutcome.TAX_FAILED : CommitOutcome.SUCCESS;
     }
 
     /**
@@ -231,30 +265,73 @@ public class EconomyTransaction {
         if (steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps;
         }
+        boolean locked = EconomyLock.withLock(() -> {
+            rollbackLocked(continueWhenFailed, rollbackSteps);
+            return true;
+        }, () -> false);
+        if (!locked) {
+            plugin.getLogger().severe("Economy rollback could not start because other economy transactions did not finish in time. " + describe());
+            return rollbackSteps;
+        }
+        List<String> failedSteps = new ArrayList<>(3);
         if (taxDeposited && !taxReclaimed) {
-            taxReclaimed = core.withdraw(taxer, tax, world, currency);
+            failedSteps.add("reclaim tax " + tax + " from " + (taxer == null ? null : taxer.getUniqueId()));
+        }
+        if ((steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && !depositReclaimed) {
+            failedSteps.add("reclaim deposit " + actualAmount + " from " + to);
+        }
+        if (from != null && !withdrawalRefunded) {
+            failedSteps.add("refund withdrawal " + amount + " to " + from);
+        }
+        if (!failedSteps.isEmpty()) {
+            // 補償に失敗した取引は残高の不整合として残るため、管理者が手動で照合できる情報を記録する。
+            plugin.getLogger().severe("Economy rollback incomplete, manual correction required. Failed: " + failedSteps + ". " + describe());
+        }
+        return rollbackSteps;
+    }
+
+    private void rollbackLocked(boolean continueWhenFailed, List<RollbackSteps> rollbackSteps) {
+        if (taxDeposited && !taxReclaimed) {
+            taxReclaimed = compensate(() -> core.withdraw(taxer, tax, world, currency), "reclaim tax");
             rollbackSteps.add(RollbackSteps.ROLLBACK_TAX);
             if (!taxReclaimed && !continueWhenFailed) {
-                return rollbackSteps;
+                return;
             }
         }
         if ((steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && !depositReclaimed) {
-            depositReclaimed = core.withdraw(to, actualAmount, world, currency);
+            depositReclaimed = compensate(() -> core.withdraw(to, actualAmount, world, currency), "reclaim deposit");
             rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT);
             if (!depositReclaimed && !continueWhenFailed) {
-                return rollbackSteps;
+                return;
             }
         }
         if (from != null && !withdrawalRefunded) {
-            withdrawalRefunded = core.deposit(from, amount, world, currency);
+            withdrawalRefunded = compensate(() -> core.deposit(from, amount, world, currency), "refund withdrawal");
             rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW);
             if (!withdrawalRefunded && !continueWhenFailed) {
-                return rollbackSteps;
+                return;
             }
         }
-
         rollbackSteps.add(RollbackSteps.ROLLBACK_DONE);
-        return rollbackSteps;
+    }
+
+    private boolean compensate(java.util.function.BooleanSupplier action, String description) {
+        try {
+            return action.getAsBoolean();
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(Level.SEVERE, "Economy provider " + core.getName() + " threw an exception while trying to " + description + ". " + describe(), failure);
+            return false;
+        }
+    }
+
+    /**
+     * 管理者が残高を照合するための取引内容。
+     */
+    private String describe() {
+        return "Transaction: from=" + from + ", to=" + to + ", amount=" + amount + ", actualAmount=" + actualAmount
+                + ", tax=" + tax + ", taxAccount=" + (taxer == null ? null : taxer.getUniqueId())
+                + ", world=" + (world == null ? null : world.getName()) + ", currency=" + currency + ", step=" + steps
+                + ", economy=" + core.getName();
     }
 
     public synchronized boolean compensateCompletedTransaction() {

@@ -23,6 +23,8 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.concurrent.TimeUnit;
+
 
 /**
  * DatabaseCore abstract
@@ -30,15 +32,40 @@ import org.jetbrains.annotations.Nullable;
  * @author sandtechnology
  */
 public abstract class AbstractDatabaseCore {
+    /**
+     * 接続の空きを待つ上限。単一接続の SQLite で解放漏れがあっても全 DB 処理が永久に止まらないようにする。
+     */
+    static final long CONNECTION_WAIT_TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(60);
     private boolean closed;
 
-    void waitForConnection() {
+    /**
+     * 呼び出し側は this のモニタを保持していること。期限を過ぎていれば false を返す。
+     */
+    boolean waitForConnection(long deadlineNanos) {
+        long remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        if (remainingMillis <= 0) {
+            return false;
+        }
         try {
-            wait();
+            wait(remainingMillis);
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while waiting for a database connection", e);
         }
+    }
+
+    /**
+     * 使用中の接続が返却されるまで待つ。期限内に返却されなければ false を返す。
+     * 呼び出し側は this のモニタを保持していること。
+     */
+    boolean awaitRelease(DatabaseConnection connection, long deadlineNanos) {
+        while (connection.isUsing()) {
+            if (!waitForConnection(deadlineNanos)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     synchronized void signalForNewConnection() {
@@ -66,13 +93,16 @@ public abstract class AbstractDatabaseCore {
      */
     @NotNull
     synchronized DatabaseConnection getConnection() {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECTION_WAIT_TIMEOUT_MILLIS);
         while (!closed) {
             DatabaseConnection connection = getConnection0();
             if (connection != null) {
                 connection.markUsing();
                 return connection;
             }
-            waitForConnection();
+            if (!waitForConnection(deadline)) {
+                throw new IllegalStateException("Timed out waiting for a database connection; a connection may have leaked");
+            }
         }
         throw new IllegalStateException("Database is closed");
     }

@@ -23,6 +23,7 @@ import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
+import org.maxgamer.quickshop.economy.EconomyLock;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 import org.maxgamer.quickshop.util.reload.Reloadable;
@@ -65,17 +66,24 @@ public abstract class AbstractEconomy implements EconomyCore, Reloadable {
         if (!isValid()) {
             return false;
         }
-        if (this.getBalance(from, world, currency) >= amount) {
-            if (this.withdraw(from, amount, world, currency)) {
-                if (this.deposit(to, amount, world, currency)) {
-                    this.deposit(from, amount, world, currency);
-                    return false;
+        // 残高確認から入金・返金までを一つの単位として直列化する。
+        return EconomyLock.withLock(() -> {
+            if (this.getBalance(from, world, currency) >= amount) {
+                if (this.withdraw(from, amount, world, currency)) {
+                    if (!this.deposit(to, amount, world, currency)) {
+                        // 入金に失敗したので引き落とし分を返す。
+                        if (!this.deposit(from, amount, world, currency)) {
+                            QuickShop.getInstance().getLogger().severe("Economy transfer refund failed: " + amount + " was withdrawn from "
+                                    + from + " but could not be deposited to " + to + " nor refunded (world=" + world.getName() + ", currency=" + currency + ")");
+                        }
+                        return false;
+                    }
+                    return true;
                 }
-                return true;
+                return false;
             }
             return false;
-        }
-        return false;
+        }, () -> false);
     }
 
     @Override

@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.concurrent.TimeUnit;
 
 public class SQLiteCore extends AbstractDatabaseCore {
     private final File dbFile;
@@ -47,10 +48,13 @@ public class SQLiteCore extends AbstractDatabaseCore {
         if (connection == null) {
             return;
         }
-        while (connection.isUsing()) {
-            waitForConnection();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECTION_WAIT_TIMEOUT_MILLIS);
+        if (!awaitRelease(connection, deadline)) {
+            plugin.getLogger().warning("A SQLite connection was not released before shutdown; closing it anyway.");
+            connection.forceClose();
+        } else {
+            connection.close();
         }
-        connection.close();
         connection = null;
     }
 
