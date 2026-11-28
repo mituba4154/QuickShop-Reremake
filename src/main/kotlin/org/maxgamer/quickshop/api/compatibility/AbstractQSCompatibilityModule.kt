@@ -17,20 +17,12 @@
  *
  */
 
-package org.maxgamer.quickshop.api.compatibility;
+package org.maxgamer.quickshop.api.compatibility
 
-import org.bukkit.plugin.Plugin;
-import org.jetbrains.annotations.NotNull;
-import org.maxgamer.quickshop.QuickShop;
-import org.maxgamer.quickshop.util.holder.QuickShopInstanceHolder;
+import org.bukkit.plugin.Plugin
+import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.util.holder.QuickShopInstanceHolder
 
-public abstract class AbstractQSCompatibilityModule extends QuickShopInstanceHolder implements CompatibilityModule {
-    public AbstractQSCompatibilityModule(QuickShop plugin) {
-        super(plugin);
-    }
-
-    @Override
-    public @NotNull Plugin getPlugin() {
-        return plugin;
-    }
+abstract class AbstractQSCompatibilityModule(plugin: QuickShop) : QuickShopInstanceHolder(plugin), CompatibilityModule {
+    override fun getPlugin(): Plugin = plugin
 }

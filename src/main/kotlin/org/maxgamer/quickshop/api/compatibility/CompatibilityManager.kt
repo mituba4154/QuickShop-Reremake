@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is CompatibilityManager.java
+ * This file is a part of project QuickShop, the name is CompatibilityManager.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,22 +17,21 @@
  *
  */
 
-package org.maxgamer.quickshop.api.compatibility;
+package org.maxgamer.quickshop.api.compatibility
 
-import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
+import org.bukkit.entity.Player
 
 /**
  * Manager that managing all registered compatibility for anti-cheat modules
  */
-public interface CompatibilityManager {
+interface CompatibilityManager {
     /**
      * Check a module registered
      *
      * @param moduleName Module name
      * @return Is registered
      */
-    boolean isRegistered(String moduleName);
+    fun isRegistered(moduleName: String?): Boolean
 
     /**
      * Switch the compatibility mode on or off, set false to disable all we known incompatiable plugin
@@ -41,31 +40,31 @@ public interface CompatibilityManager {
      * @param status true=turn on closed listeners, false=turn off all turned on listeners.
      * @param player The player to check the listeners
      */
-    void toggleProtectionListeners(boolean status, @NotNull Player player);
+    fun toggleProtectionListeners(status: Boolean, player: Player)
 
     /**
      * Unregister all registered compatibility modules
      */
-    void unregisterAll();
+    fun unregisterAll()
 
     /**
      * Register compatibility module
      *
      * @param module Compatibility module
      */
-    void register(@NotNull CompatibilityModule module);
+    fun register(module: CompatibilityModule)
 
     /**
      * Unregister a registered compatibility modules
      *
      * @param moduleName Compatibility module name
      */
-    void unregister(@NotNull String moduleName);
+    fun unregister(moduleName: String)
 
     /**
      * Unregister a registered compatibility modules
      *
      * @param module Compatibility module
      */
-    void unregister(@NotNull CompatibilityModule module);
+    fun unregister(module: CompatibilityModule)
 }

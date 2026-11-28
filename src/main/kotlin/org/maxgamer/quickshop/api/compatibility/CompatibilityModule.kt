@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is CompatibilityModule.java
+ * This file is a part of project QuickShop, the name is CompatibilityModule.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,40 +17,37 @@
  *
  */
 
-package org.maxgamer.quickshop.api.compatibility;
+package org.maxgamer.quickshop.api.compatibility
 
-import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
-import org.jetbrains.annotations.NotNull;
+import org.bukkit.entity.Player
+import org.bukkit.plugin.Plugin
 
-public interface CompatibilityModule {
+interface CompatibilityModule {
     /**
      * Gets the CompatibilityModule provider name
-     *
-     * @return Provider name
      */
-    @NotNull String getName();
+    val name: String
 
-    /***
+    /**
      * Call on registering module
      */
-    default void register() {
-
+    fun register() {
     }
 
     /**
      * Call on unregister module
      */
-    default void unregister() {
-
+    fun unregister() {
     }
 
     /**
      * Gets the CompatibilityModule provider plugin instance
      *
+     * 実装側の基底 QuickShopInstanceHolder が保護フィールド plugin を持つため、プロパティではなく関数で宣言する。
+     *
      * @return Provider Plugin instance
      */
-    @NotNull Plugin getPlugin();
+    fun getPlugin(): Plugin
 
     /**
      * Calls CompatibilityModule to toggle the detection status for player between on and off
@@ -58,5 +55,5 @@ public interface CompatibilityModule {
      * @param player The player
      * @param status On or Off
      */
-    void toggle(@NotNull Player player, boolean status);
+    fun toggle(player: Player, status: Boolean)
 }
