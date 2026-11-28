@@ -31,6 +31,10 @@ import org.maxgamer.quickshop.util.reload.ReloadStatus;
  * @author Netherfoam
  */
 public class ChatListener extends AbstractQSListener {
+    /**
+     * ショップ入力として受け付けるチャットの最大文字数
+     */
+    private static final int MAX_INPUT_LENGTH = 64;
 
     public ChatListener(QuickShop plugin) {
         super(plugin);
@@ -47,7 +51,13 @@ public class ChatListener extends AbstractQSListener {
             return;
         }
         // Fix stupid chat plugin will add a weird space before or after the number we want.
-        plugin.getShopManager().handleChat(e.getPlayer(), e.getMessage().trim());
+        String input = e.getMessage().trim();
+        // 価格・数量・種別の入力として成立しない長さの発言は消費せず、通常のチャットとして流す
+        if (input.length() > MAX_INPUT_LENGTH) {
+            Util.debugLog("Ignored a chat message as shop input because it is too long (" + input.length() + " chars)");
+            return;
+        }
+        plugin.getShopManager().handleChat(e.getPlayer(), input);
         e.setCancelled(true);
     }
 
