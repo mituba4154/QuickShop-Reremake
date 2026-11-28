@@ -29,7 +29,6 @@ import org.maxgamer.quickshop.api.compatibility.CompatibilityManager
 import org.maxgamer.quickshop.api.compatibility.CompatibilityModule
 import org.maxgamer.quickshop.util.Util
 import org.maxgamer.quickshop.util.holder.QuickShopInstanceHolder
-import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.logging.Level
 

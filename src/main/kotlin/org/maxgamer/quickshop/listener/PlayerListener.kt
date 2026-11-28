@@ -22,7 +22,6 @@ package org.maxgamer.quickshop.listener
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import org.bukkit.GameMode
-import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.block.Block
@@ -53,7 +52,6 @@ import org.maxgamer.quickshop.shop.SimpleInfo
 import org.maxgamer.quickshop.shop.SimpleShopManager
 import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.ui.NegiShopInventory
-import org.maxgamer.quickshop.util.GameVersion
 import org.maxgamer.quickshop.util.InteractUtil
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PermissionChecker
@@ -152,10 +150,8 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
                 e.setUseItemInHand(Event.Result.DENY)
             }
         }
-        // Cancel for interacting with sign (editing)
-        if (plugin.gameVersion.ordinal >= GameVersion.v1_20_R1.ordinal) {
-            e.isCancelled = true
-        }
+        // 看板の編集画面を開かせない（1.20 以降は看板を右クリックすると編集になる）
+        e.isCancelled = true
     }
 
     private fun postTrade(e: PlayerInteractEvent) {
@@ -271,7 +267,6 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         val selling = shop.isSelling
         // 在庫・空きはここ（ショップを所有するスレッド）で数え、残高は経済キューで照会してから画面を開く
         val available = if (selling) shop.remainingStock else shop.remainingSpace
-        val price = shop.price
         val shopLocation = shop.location
         val playerId = p.uniqueId
         val account = if (selling) playerId else shop.owner

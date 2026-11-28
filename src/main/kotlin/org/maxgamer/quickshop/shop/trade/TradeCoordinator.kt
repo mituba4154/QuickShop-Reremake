@@ -37,7 +37,6 @@ import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.Util
 import java.util.UUID
-import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ConcurrentHashMap

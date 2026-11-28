@@ -34,7 +34,6 @@ import org.bukkit.event.block.SignChangeEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.maxgamer.quickshop.Cache
 import org.maxgamer.quickshop.QuickShop
-import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.api.shop.ShopAction
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PermissionChecker
