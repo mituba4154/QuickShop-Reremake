@@ -93,8 +93,8 @@ object Util {
     private val MINEDOWN: ThreadLocal<MineDown> = ThreadLocal.withInitial { MineDown("") }
     private val regexPatternCache: Cache<String, Pattern> = CacheBuilder.newBuilder().expireAfterAccess(5, TimeUnit.MINUTES).build()
 
-    /** PotionMeta#getBasePotionType は 1.20.2 以降にしか無い */
-    private val hasBasePotionType: Boolean by lazy { isMethodAvailable(PotionMeta::class.java, "getBasePotionType") }
+    /** PotionMeta#getBasePotionType は 1.20.2 以降にしか無い（1.20.1 では getBasePotionData を使う） */
+    internal val hasBasePotionType: Boolean by lazy { isMethodAvailable(PotionMeta::class.java, "getBasePotionType") }
 
     private var bypassedCustomStackSize = -1
 

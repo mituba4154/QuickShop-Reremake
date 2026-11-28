@@ -221,7 +221,7 @@ class QuickShopItemMatcherImpl(private val quickShop: QuickShop) : ItemMatcher, 
                     if (meta1.hasCustomEffects() != meta2.hasCustomEffects()) return@addIfEnable false
                     if (meta1.hasCustomEffects() && meta1.customEffects != meta2.customEffects) return@addIfEnable false
                     // 1.20.2+ は延長・強化も PotionType に含まれる。PotionData は旧 API で、新しい版では null になり得る
-                    return@addIfEnable if (BASE_POTION_TYPE_AVAILABLE) {
+                    return@addIfEnable if (Util.hasBasePotionType) {
                         meta1.basePotionType == meta2.basePotionType
                     } else {
                         meta1.basePotionData == meta2.basePotionData
@@ -377,9 +377,5 @@ class QuickShopItemMatcherImpl(private val quickShop: QuickShop) : ItemMatcher, 
          * @return is same
          */
         fun match(meta1: ItemMeta, meta2: ItemMeta): Boolean
-    }
-
-    private companion object {
-        val BASE_POTION_TYPE_AVAILABLE = Util.isMethodAvailable("org.bukkit.inventory.meta.PotionMeta", "getBasePotionType")
     }
 }

@@ -233,11 +233,8 @@ class BungeeQuickChat(private val plugin: QuickShop) : QuickChat {
         fun color(color: net.md_5.bungee.api.ChatColor): ComponentBuilder = builder.color(color)
 
         // reset を常に考慮してしまう ComponentBuilder#append を補正する
+        // （BaseComponent#isReset は 1.20.1 以降の bungeecord-chat に常にある）
         private fun append(component: BaseComponent, retention: ComponentBuilder.FormatRetention): ComponentBuilder {
-            if (!isUsingResetCommitVersion) {
-                builder.append(component, retention)
-                return builder
-            }
             var actualRetention = retention
             val parts = builder.parts
             var previous: BaseComponent? = parts.lastOrNull()
@@ -263,10 +260,6 @@ class BungeeQuickChat(private val plugin: QuickShop) : QuickChat {
         private fun append(components: Array<BaseComponent>, retention: ComponentBuilder.FormatRetention): ComponentBuilder {
             for (component in components) append(component, retention)
             return builder
-        }
-
-        private companion object {
-            private val isUsingResetCommitVersion = Util.isMethodAvailable(BaseComponent::class.java, "isReset")
         }
     }
 

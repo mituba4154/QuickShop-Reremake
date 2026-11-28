@@ -143,18 +143,6 @@ class EnvironmentChecker(private val plugin: QuickShop) {
         return ResultReport(gResult, results)
     }
 
-    val isOutdatedJvm: Boolean
-        get() {
-            val jvmVersion = System.getProperty("java.version") //Use java version not jvm version.
-            val majorVersion = jvmVersion.split('.').first()
-            return try {
-                majorVersion.toInt() < 16 //Target JDK/JRE version
-            } catch (_: NumberFormatException) {
-                Util.debugLog("Failed to parse jvm major version to check: $majorVersion")
-                false
-            }
-        }
-
     @EnvCheckEntry(name = "Plugin Manifest Check", priority = 1, stage = [EnvCheckEntry.Stage.ON_LOAD, EnvCheckEntry.Stage.ON_ENABLE])
     fun manifestCheck(): ResultContainer {
         val mainClass = plugin.description.main
@@ -200,50 +188,6 @@ class EnvironmentChecker(private val plugin: QuickShop) {
         // 自身の jar を読めないだけ（稼働中の差し替え・開発環境のクラスディレクトリ等）でサーバーを停止しない
         plugin.logger.log(Level.WARNING, "QuickShop could not read its own jar to scan it. This may be caused by replacing or deleting QuickShop's jar while the server is running.", e)
         return ResultContainer(CheckResult.WARNING, "Could not scan the QuickShop jar; the infection check was skipped.")
-    }
-
-    @EnvCheckEntry(name = "Java Runtime Environment Version Test", priority = 1, stage = [EnvCheckEntry.Stage.ON_ENABLE])
-    fun jrevTest(): ResultContainer {
-        if (isOutdatedJvm) {
-            val jvmWarning = """
-                |
-                |============================================================
-                |    Warning! You're running an outdated version of Java!
-                |============================================================
-                |* QuickShop will stop being compatible with your current Java version in the future!
-                |*
-                |* You should schedule a Java upgrade on your server,
-                |* because we will drop support for any Java versions lower than Java 16.
-                |*
-                |* That means:
-                |* 1) Future QuickShop builds will no longer work on your server.
-                |* 2) No support for QuickShop builds that run on outdated Java versions will be given.
-                |*
-                |* Why:
-                |* 1) We don't want to keep compatibility with outdated software
-                |*    and systems. As Paper upgraded, we did too.
-                |* 2) Java is downward compatible, so most legacy (Java 8+) Plugins should still work.
-                |* 3) Newer Java APIs allow accessing resources and processing them
-                |*    faster than before, meaning a performance improvement.
-                |*
-                |* What should I do?
-                |* You should update your server's Java version
-                |* as soon as you can to Java 16 or higher.
-                |*
-                |* Most plugins can run on Java 16+ without problems
-                |* unless their code is really outdated.
-                |* If a Plugin is not compatible with Java 16 and the developer
-                |* doesn't update it, then you should replace them.
-                |*
-                |* You can get Java 16 here:
-                |* https://www.oracle.com/java/technologies/javase-downloads.html
-                |*
-                |""".trimMargin() + "* Current Java version: ${System.getProperty("java.version")}"
-            plugin.logger.warning(jvmWarning)
-            Thread.sleep(5000)
-            return ResultContainer(CheckResult.WARNING, "Unsupported outdated JRE version detected.")
-        }
-        return ResultContainer(CheckResult.PASSED, "Java is up-to-date: " + System.getProperty("java.version"))
     }
 
     //Forge server detect - Arclight

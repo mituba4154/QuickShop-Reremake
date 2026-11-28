@@ -19,6 +19,7 @@
 
 package org.maxgamer.quickshop
 
+import com.lishid.openinv.IOpenInv
 import de.leonhard.storage.LightningBuilder
 import de.leonhard.storage.Yaml
 import de.leonhard.storage.internal.settings.ConfigSettings
@@ -314,15 +315,14 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             }
             if (openInv != null && openInv.isEnabled) {
                 try {
-                    // クラスの衝突を避けるため OpenInv 自身のクラスローダーから読む
-                    if (Util.verifyClassLoader(openInv) &&
-                        openInv.javaClass.classLoader.loadClass("com.lishid.openinv.IOpenInv").isInstance(openInv)
-                    ) {
+                    // コンパイル時の OpenInv API（ContainerShop と同じ IOpenInv）で判定する。
+                    // 古い OpenInv で IOpenInv が無ければ型の解決に失敗する
+                    if (Util.verifyClassLoader(openInv) && openInv is IOpenInv) {
                         logger.info("Successfully loaded OpenInv support!")
                     } else {
                         logger.info("Failed to load OpenInv support, this version is unsupported!")
                     }
-                } catch (_: ClassNotFoundException) {
+                } catch (_: LinkageError) {
                     logger.info("Failed to find IOpenInv interface, this version is unsupported!")
                 }
             }
