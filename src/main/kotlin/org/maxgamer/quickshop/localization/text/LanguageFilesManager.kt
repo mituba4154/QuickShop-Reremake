@@ -17,30 +17,25 @@
  *
  */
 
-package org.maxgamer.quickshop.localization.text;
+package org.maxgamer.quickshop.localization.text
 
-import com.dumptruckman.bukkit.configuration.json.JsonConfiguration;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import com.dumptruckman.bukkit.configuration.json.JsonConfiguration
+import java.util.concurrent.ConcurrentHashMap
 
 //TODO: Refactor to a localeCode->localeContentBean class mapping
-public class LanguageFilesManager {
+class LanguageFilesManager {
     //distributionPath->[localeCode->OTA files]
-    private final Map<String, Map<String, JsonConfiguration>> locale2ContentMapping = new ConcurrentHashMap<>();
+    private val locale2ContentMapping: MutableMap<String, MutableMap<String, JsonConfiguration>> = ConcurrentHashMap()
+
     //distributionPath->bundled files
-    private final Map<String, JsonConfiguration> bundledFile2ContentMapping = new ConcurrentHashMap<>();
+    private val bundledFile2ContentMapping: MutableMap<String, JsonConfiguration> = ConcurrentHashMap()
 
     /**
      * Reset TextMapper
      */
-    public void reset() {
-        this.locale2ContentMapping.clear();
-        this.bundledFile2ContentMapping.clear();
+    fun reset() {
+        locale2ContentMapping.clear()
+        bundledFile2ContentMapping.clear()
     }
 
     /**
@@ -51,10 +46,10 @@ public class LanguageFilesManager {
      * @param distribution     The values from Distribution platform
      * @param bundled          The values from bundled file
      */
-    public void deploy(@NotNull String distributionPath, @NotNull String locale, @NotNull JsonConfiguration distribution, @NotNull JsonConfiguration bundled) {
-        this.bundledFile2ContentMapping.put(distributionPath, bundled);
-        this.locale2ContentMapping.computeIfAbsent(distributionPath, e -> new HashMap<>());
-        this.locale2ContentMapping.get(distributionPath).put(locale, distribution);
+    fun deploy(distributionPath: String, locale: String, distribution: JsonConfiguration, bundled: JsonConfiguration) {
+        bundledFile2ContentMapping[distributionPath] = bundled
+        // 読み込み中も他スレッドから参照されるため、ロケール側も並行 Map にする
+        locale2ContentMapping.computeIfAbsent(distributionPath) { ConcurrentHashMap() }[locale] = distribution
     }
 
     /**
@@ -63,8 +58,8 @@ public class LanguageFilesManager {
      * @param distributionPath Distribution Path
      * @param bundled          The values from bundled file
      */
-    public void deployBundled(@NotNull String distributionPath, @NotNull JsonConfiguration bundled) {
-        this.bundledFile2ContentMapping.put(distributionPath, bundled);
+    fun deployBundled(distributionPath: String, bundled: JsonConfiguration) {
+        bundledFile2ContentMapping[distributionPath] = bundled
     }
 
     /**
@@ -72,9 +67,9 @@ public class LanguageFilesManager {
      *
      * @param distributionPath The distribution path
      */
-    public void remove(@NotNull String distributionPath) {
-        this.bundledFile2ContentMapping.remove(distributionPath);
-        this.locale2ContentMapping.remove(distributionPath);
+    fun remove(distributionPath: String) {
+        bundledFile2ContentMapping.remove(distributionPath)
+        locale2ContentMapping.remove(distributionPath)
     }
 
     /**
@@ -83,10 +78,8 @@ public class LanguageFilesManager {
      * @param distributionPath The distribution path
      * @param locale           The locale
      */
-    public void remove(@NotNull String distributionPath, @NotNull String locale) {
-        if (this.locale2ContentMapping.containsKey(distributionPath)) {
-            this.locale2ContentMapping.get(distributionPath).remove(locale);
-        }
+    fun remove(distributionPath: String, locale: String) {
+        locale2ContentMapping[distributionPath]?.remove(locale)
     }
 
     /**
@@ -94,8 +87,8 @@ public class LanguageFilesManager {
      *
      * @param distributionPath The distribution path
      */
-    public void removeBundled(@NotNull String distributionPath) {
-        this.bundledFile2ContentMapping.remove(distributionPath);
+    fun removeBundled(distributionPath: String) {
+        bundledFile2ContentMapping.remove(distributionPath)
     }
 
     /**
@@ -104,10 +97,7 @@ public class LanguageFilesManager {
      * @param distributionPath The distribution path
      * @return The bundled data, null if never deployed
      */
-    public @Nullable JsonConfiguration getBundled(@NotNull String distributionPath) {
-        return this.bundledFile2ContentMapping.get(distributionPath);
-
-    }
+    fun getBundled(distributionPath: String): JsonConfiguration? = bundledFile2ContentMapping[distributionPath]
 
     /**
      * Getting locales data under specific distribution data
@@ -115,9 +105,8 @@ public class LanguageFilesManager {
      * @param distributionPath The distribution path
      * @return The locales data, empty if never deployed
      */
-    public @NotNull Map<String, JsonConfiguration> getDistribution(@NotNull String distributionPath) {
-        return this.locale2ContentMapping.getOrDefault(distributionPath, Collections.emptyMap());
-    }
+    fun getDistribution(distributionPath: String): Map<String, JsonConfiguration> =
+        locale2ContentMapping[distributionPath] ?: emptyMap()
 
     /**
      * Getting specific locale data under specific distribution data
@@ -126,8 +115,5 @@ public class LanguageFilesManager {
      * @param locale           The specific locale
      * @return The locale data, null if never deployed
      */
-    public @Nullable JsonConfiguration getDistribution(@NotNull String distributionPath, @NotNull String locale) {
-        return this.getDistribution(distributionPath).get(locale);
-    }
-
+    fun getDistribution(distributionPath: String, locale: String): JsonConfiguration? = getDistribution(distributionPath)[locale]
 }

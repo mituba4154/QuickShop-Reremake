@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is Manifest.java
+ * This file is a part of project QuickShop, the name is BukkitGameLanguageImpl.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,22 +17,20 @@
  *
  */
 
-package org.maxgamer.quickshop.localization.text.distributions.crowdin.bean;
+package org.maxgamer.quickshop.localization.game.game
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import org.bukkit.inventory.ItemStack
+import org.maxgamer.quickshop.QuickShop
 
-import java.util.List;
+/**
+ * A simple impl for GameLanguage
+ *
+ * @author Ghost_chu
+ */
+open class BukkitGameLanguageImpl(plugin: QuickShop) : InternalGameLanguageImpl(plugin) {
+    override val name: String
+        get() = "Bukkit"
 
-
-@AllArgsConstructor
-@Data
-@NoArgsConstructor
-public class Manifest {
-    private List<String> files;
-    private List<String> languages;
-    //private List<?> custom_languages;
-    private long timestamp;
-    private boolean local;
+    @Suppress("DEPRECATION")
+    override fun getItem(itemStack: ItemStack): String = requireNotNull(itemStack.itemMeta).localizedName
 }

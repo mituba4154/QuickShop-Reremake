@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is GameLanguage.java
+ * This file is a part of project QuickShop, the name is GameLanguage.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,30 +17,25 @@
  *
  */
 
-package org.maxgamer.quickshop.localization.game.game;
+package org.maxgamer.quickshop.localization.game.game
 
-import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.EntityType;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.potion.PotionEffectType;
-import org.jetbrains.annotations.NotNull;
+import org.bukkit.Material
+import org.bukkit.enchantments.Enchantment
+import org.bukkit.entity.EntityType
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
+import org.bukkit.potion.PotionEffectType
 
-public interface GameLanguage {
+interface GameLanguage {
     /**
      * Getting GameLanguage impl name
-     *
-     * @return Impl name
      */
-    @NotNull String getName();
+    val name: String
 
     /**
      * Getting GameLanguage impl owned by
-     *
-     * @return Owned by
      */
-    @NotNull Plugin getPlugin();
+    val plugin: Plugin
 
     /**
      * Getting a ItemStack in-game language string
@@ -48,7 +43,7 @@ public interface GameLanguage {
      * @param itemStack The ItemStack
      * @return In-game string
      */
-    @NotNull String getItem(@NotNull ItemStack itemStack);
+    fun getItem(itemStack: ItemStack): String
 
     /**
      * Getting a Material in-game language string
@@ -56,7 +51,7 @@ public interface GameLanguage {
      * @param material Material type
      * @return In-game string
      */
-    @NotNull String getItem(@NotNull Material material);
+    fun getItem(material: Material): String
 
     /**
      * Getting a PotionEffectType in-game language string
@@ -64,7 +59,7 @@ public interface GameLanguage {
      * @param potionEffectType The potion effect type
      * @return In-game string
      */
-    @NotNull String getPotion(@NotNull PotionEffectType potionEffectType);
+    fun getPotion(potionEffectType: PotionEffectType): String
 
     /**
      * Getting a Enchantment in-game language string
@@ -72,7 +67,7 @@ public interface GameLanguage {
      * @param enchantment The Enchantment
      * @return In-game string
      */
-    @NotNull String getEnchantment(@NotNull Enchantment enchantment);
+    fun getEnchantment(enchantment: Enchantment): String
 
     /**
      * Getting a type of Entity in-game language string
@@ -80,5 +75,5 @@ public interface GameLanguage {
      * @param entityType Type of Entity
      * @return In-game string
      */
-    @NotNull String getEntity(@NotNull EntityType entityType);
+    fun getEntity(entityType: EntityType): String
 }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ColorProcessor.java
+ * This file is a part of project QuickShop, the name is PostProcessor.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,18 +17,18 @@
  *
  */
 
-package org.maxgamer.quickshop.localization.text.postprocessing.impl;
+package org.maxgamer.quickshop.api.localization.text.postprocessor
 
-import org.bukkit.command.CommandSender;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.maxgamer.quickshop.api.localization.text.postprocessor.PostProcessor;
-import org.maxgamer.quickshop.util.Util;
+import org.bukkit.command.CommandSender
 
-public class ColorProcessor implements PostProcessor {
-    @Override
-    public @NotNull String process(@NotNull String text, @Nullable CommandSender sender, Object... args) {
-        return Util.parseColours(text);
-    }
-
+fun interface PostProcessor {
+    /**
+     * Process the string
+     *
+     * @param text   Original string
+     * @param sender The command sender
+     * @param args   The arguments
+     * @return The string that processed
+     */
+    fun process(text: String, sender: CommandSender?, vararg args: Any?): String
 }

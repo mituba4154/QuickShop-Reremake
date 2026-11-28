@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is TextManager.java
+ * This file is a part of project QuickShop, the name is TextManager.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,19 +17,15 @@
  *
  */
 
-package org.maxgamer.quickshop.api.localization.text;
+package org.maxgamer.quickshop.api.localization.text
 
-import org.bukkit.command.CommandSender;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-
-import java.util.List;
-import java.util.UUID;
+import org.bukkit.command.CommandSender
+import java.util.UUID
 
 /**
  * The TextManager that allow create user's locale specified message.
  */
-public interface TextManager {
+interface TextManager {
     /**
      * Gets specific locale status
      *
@@ -37,8 +33,7 @@ public interface TextManager {
      * @param regex  The regexes
      * @return The locale enabled status
      */
-    boolean localeEnabled(@NotNull String locale, @NotNull List<String> regex);
-
+    fun localeEnabled(locale: String, regex: List<String>): Boolean
 
     /**
      * Getting the translation with path with default locale
@@ -47,8 +42,7 @@ public interface TextManager {
      * @param args The arguments
      * @return The text object
      */
-    @NotNull
-    Text of(@NotNull String path, Object... args);
+    fun of(path: String, vararg args: Any?): Text
 
     /**
      * Getting the translation with path with player's locale (if available)
@@ -58,8 +52,7 @@ public interface TextManager {
      * @param args   The arguments
      * @return The text object
      */
-    @NotNull
-    Text of(@Nullable CommandSender sender, @NotNull String path, Object... args);
+    fun of(sender: CommandSender?, path: String, vararg args: Any?): Text
 
     /**
      * Getting the translation with path with player's locale (if available)
@@ -69,8 +62,7 @@ public interface TextManager {
      * @param args   The arguments
      * @return The text object
      */
-    @NotNull
-    Text of(@Nullable UUID sender, @NotNull String path, Object... args);
+    fun of(sender: UUID?, path: String, vararg args: Any?): Text
 
     /**
      * Getting the translation with path with default locale (if available)
@@ -79,15 +71,12 @@ public interface TextManager {
      * @param args The arguments
      * @return The text object
      */
-    @NotNull
-    TextList ofList(@NotNull String path, Object... args);
+    fun ofList(path: String, vararg args: Any?): TextList
 
     /**
      * Return the set of available Languages
-     *
-     * @return the set of available Languages
      */
-    List<String> getAvailableLanguages();
+    val availableLanguages: List<String>
 
     /**
      * Getting the translation with path  with player's locale (if available)
@@ -97,8 +86,7 @@ public interface TextManager {
      * @param args   The arguments
      * @return The text object
      */
-    @NotNull
-    TextList ofList(@Nullable UUID sender, @NotNull String path, Object... args);
+    fun ofList(sender: UUID?, path: String, vararg args: Any?): TextList
 
     /**
      * Getting the translation with path with player's locale (if available)
@@ -108,6 +96,5 @@ public interface TextManager {
      * @param args   The arguments
      * @return The text object
      */
-    @NotNull
-    TextList ofList(@Nullable CommandSender sender, @NotNull String path, Object... args);
+    fun ofList(sender: CommandSender?, path: String, vararg args: Any?): TextList
 }
