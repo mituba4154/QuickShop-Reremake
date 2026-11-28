@@ -675,13 +675,11 @@ Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
  */
 
-package org.maxgamer.quickshop.watcher;
+package org.maxgamer.quickshop.watcher
 
-import org.bukkit.Bukkit;
+import org.bukkit.Bukkit
 
 /** @author EssentialsX (original implementation) */
-public class TpsWatcher {
-    public double getAverageTPS() {
-        return Bukkit.getTPS()[0];
-    }
+class TpsWatcher {
+    fun getAverageTPS(): Double = Bukkit.getTPS()[0]
 }
