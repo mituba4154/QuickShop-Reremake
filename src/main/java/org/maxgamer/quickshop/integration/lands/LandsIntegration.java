@@ -146,13 +146,18 @@ public class LandsIntegration extends AbstractQSIntegratedPlugin implements List
                         //Matching Owner and delete it
                         Map<Location, Shop> shops = chunkedShopEntry.getValue();
                         List<Shop> shopToRemove = new CopyOnWriteArrayList<>(shops.values()).parallelStream().filter(shop -> finalTargets.contains(shop.getOwner())).collect(Collectors.toList());
-                        Util.mainThreadRun(() -> {
-                            final String reasonStr = "[Lands Integration] " + reason.message;
-                            for (Shop shop : shopToRemove) {
+                        final String reasonStr = "[Lands Integration] " + reason.message;
+                        for (Shop shop : shopToRemove) {
+                            Location location = shop.getLocation().clone();
+                            // ショップのブロックを所有するリージョンで削除する（Folia）
+                            Util.mainThreadRun(location, () -> {
+                                if (shop.isDeleted() || plugin.getShopManager().getShop(location, true) != shop) {
+                                    return;
+                                }
                                 plugin.logEvent(new ShopRemoveLog(Util.getNilUniqueId(), reasonStr, shop.saveToInfoStorage()));
                                 shop.delete();
-                            }
-                        });
+                            });
+                        }
                     }
                 }
             }
