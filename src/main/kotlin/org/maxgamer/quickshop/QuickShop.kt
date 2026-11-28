@@ -126,8 +126,7 @@ import java.util.logging.Level
 /**
  * QuickShop のメインクラス（plugin.yml の main）。
  *
- * QuickShopAPI はまだ Java インターフェースなので、その getter は Kotlin プロパティでは実装できず
- * `override fun getX()` で実装している。それ以外の getter はプロパティ（JVM 名 getX/isX）。
+ * getter はすべてプロパティ（JVM 名 getX/isX）で、QuickShopAPI の getter もプロパティで実装する。
  */
 open class QuickShop : JavaPlugin, QuickShopAPI {
 
@@ -162,7 +161,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     private lateinit var itemMatcherImpl: ItemMatcher
     private lateinit var shopManagerImpl: SimpleShopManager
     private lateinit var textManagerImpl: SimpleTextManager
-    private val cachedGameVersion: GameVersion by lazy { GameVersion.get(Bukkit.getMinecraftVersion()) }
 
     val reloadManager = ReloadManager()
     val quickChat: QuickChat = BungeeQuickChat(this)
@@ -1626,29 +1624,40 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
 
     fun text(): TextManager = textManagerImpl
 
-    override fun getCompatibilityManager(): CompatibilityManager = compatibilityTool
+    override val compatibilityManager: CompatibilityManager
+        get() = compatibilityTool
 
-    override fun getShopManager(): ShopManager = shopManagerImpl
+    override val shopManager: ShopManager
+        get() = shopManagerImpl
 
-    override fun isAllowStack(): Boolean = allowStack
+    override val isAllowStack: Boolean
+        get() = allowStack
 
-    override fun isDisplayEnabled(): Boolean = display
+    override val isDisplayEnabled: Boolean
+        get() = display
 
-    override fun isLimit(): Boolean = limit
+    override val isLimit: Boolean
+        get() = limit
 
-    override fun getLimits(): MutableMap<String, Int> = shopLimits
+    override val limits: MutableMap<String, Int>
+        get() = shopLimits
 
-    override fun getDatabaseHelper(): DatabaseHelper = databaseHelperImpl
+    override val databaseHelper: DatabaseHelper
+        get() = databaseHelperImpl
 
-    override fun getTextManager(): TextManager = textManagerImpl
+    override val textManager: TextManager
+        get() = textManagerImpl
 
-    override fun getItemMatcher(): ItemMatcher = itemMatcherImpl
+    override val itemMatcher: ItemMatcher
+        get() = itemMatcherImpl
 
-    override fun isPriceChangeRequiresFee(): Boolean = priceChangeRequiresFee
+    override val isPriceChangeRequiresFee: Boolean
+        get() = priceChangeRequiresFee
 
-    override fun getCommandManager(): CommandManager = commandManagerImpl
+    override val commandManager: CommandManager
+        get() = commandManagerImpl
 
-    override fun getGameVersion(): GameVersion = cachedGameVersion
+    override val gameVersion: GameVersion by lazy { GameVersion.get(Bukkit.getMinecraftVersion()) }
 
     companion object {
         /**
