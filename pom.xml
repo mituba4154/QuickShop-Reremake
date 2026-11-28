@@ -551,6 +551,21 @@
             <artifactId>okhttp</artifactId>
             <version>4.10.0</version>
             <scope>compile</scope>
+            <!-- Kotlin 1.8 以降、jdk7/jdk8 拡張は kotlin-stdlib 本体に統合済み。古い 1.5 系の重複同梱を避ける -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-stdlib-jdk8</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-stdlib-jdk7</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.jetbrains.kotlin</groupId>
+                    <artifactId>kotlin-stdlib-common</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.maxgamer.storage</groupId>
