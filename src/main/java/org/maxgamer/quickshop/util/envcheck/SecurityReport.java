@@ -7,17 +7,6 @@ import java.util.zip.ZipEntry;
 
 public class SecurityReport {
     private final StringBuffer buffer = new StringBuffer();
-    public void signatureFileMissing(String name){
-        buffer.append("META-INF signature missing: ")
-                .append("name=").append(name).append("\n");
-    }
-    public void signatureVerifyFail(ZipEntry zipEntry){
-        buffer.append("Signature Fail: ")
-                .append("name=").append(zipEntry.getName()).append(", ")
-                .append("crc=").append(zipEntry.getCrc()).append(", ")
-                .append("time=").append(zipEntry.getTime()).append(", ")
-                .append("method=").append(zipEntry.getMethod()).append("\n");
-    }
     public void potentialInfected(ZipEntry zipEntry){
         buffer.append("Potential Infected: ")
                 .append("name=").append(zipEntry.getName()).append(", ")

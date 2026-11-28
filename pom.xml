@@ -27,11 +27,11 @@
     <properties>
         <pluginver>5.1.2.5</pluginver>
         <package>org.maxgamer.quickshop</package>
-        <developer>Ghost-chu</developer>
+        <repository>https://github.com/mituba4154/QuickShop-Reremake</repository>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
-    <version>${mvn.build.ver}</version>
+    <version>${pluginver}-SNAPSHOT</version>
 
     <licenses>
         <license>
@@ -42,62 +42,18 @@
     </licenses>
 
     <issueManagement>
-        <url>https://github.com/${developer}/${name}/issues</url>
+        <url>${repository}/issues</url>
         <system>GitHub Issues</system>
     </issueManagement>
 
-    <distributionManagement>
-        <repository>
-            <id>codemc-releases</id>
-            <url>https://repo.codemc.io/repository/maven-releases/</url>
-        </repository>
-        <snapshotRepository>
-            <id>codemc-snapshots</id>
-            <url>https://repo.codemc.io/repository/maven-snapshots/</url>
-        </snapshotRepository>
-    </distributionManagement>
-
-    <profiles>
-        <profile>
-            <id>debug</id>
-            <properties>
-                <mvn.build.ver>${pluginver}-SNAPSHOT</mvn.build.ver>
-                <!-- Disable signature in local env, deploy phrase never will running in local env -->
-                <mvn.sign.phrase>deploy</mvn.sign.phrase>
-            </properties>
-        </profile>
-        <profile>
-            <id>main</id>
-            <properties>
-                <mvn.build.ver>${pluginver}-SNAPSHOT</mvn.build.ver>
-                <mvn.sign.phrase>install</mvn.sign.phrase>
-            </properties>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
-        </profile>
-        <profile>
-            <id>release</id>
-            <properties>
-                <mvn.build.ver>${pluginver}</mvn.build.ver>
-                <mvn.sign.phrase>install</mvn.sign.phrase>
-            </properties>
-        </profile>
-    </profiles>
-
     <scm>
-        <url>https://github.com/${developer}/${project.version}</url>
-        <connection>scm:git:git://github.com/${developer}/${project.version}.git</connection>
-        <developerConnection>scm:git:git@github.com:${developer}/${project.version}.git</developerConnection>
+        <url>${repository}</url>
+        <connection>scm:git:${repository}.git</connection>
+        <developerConnection>scm:git:${repository}.git</developerConnection>
     </scm>
 
     <build>
         <plugins>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-dependency-plugin</artifactId>
-                <version>3.10.0</version>
-            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -269,58 +225,6 @@
                         </goals>
                     </execution>
                 </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-javadoc-plugin</artifactId>
-                <version>3.4.1</version>
-                <configuration>
-                    <encoding>UTF-8</encoding>
-                    <excludePackageNames>org.maxgamer.quickshop.nonquickshopstuff.*</excludePackageNames>
-                    <!--<aggregate>true</aggregate>
-                    <charmvnset>UTF-8</charmvnset>
-                    <docencoding>UTF-8</docencoding>-->
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>attach-javadocs</id>
-                        <goals>
-                            <goal>jar</goal>
-                        </goals>
-                        <configuration>
-                            <failOnError>false</failOnError>
-                            <additionalJOption>-Xdoclint:none</additionalJOption>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jarsigner-plugin</artifactId>
-                <version>3.0.0</version>
-                <executions>
-                    <execution>
-                        <phase>${mvn.sign.phrase}</phase>
-                        <id>sign</id>
-                        <goals>
-                            <goal>sign</goal>
-                        </goals>
-                    </execution>
-                </executions>
-                <configuration>
-                    <archive>${project.basedir}/target/QuickShop.jar</archive>
-                    <keystore>${project.basedir}/keystore.jks</keystore>
-                    <alias>selfsigned</alias>
-                    <arguments>
-                        <argument>-signedjar</argument>
-                        <argument>${project.basedir}/target/QuickShop-signed.jar</argument>
-                    </arguments>
-                    <!--suppress UnresolvedMavenProperty -->
-                    <storepass>${env.quickshop-signer-pwd}</storepass>
-                    <!--suppress UnresolvedMavenProperty -->
-                    <keypass>${env.quickshop-signer-pwd}</keypass>
-                </configuration>
             </plugin>
         </plugins>
         <resources>
