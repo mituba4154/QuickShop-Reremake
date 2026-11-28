@@ -209,8 +209,14 @@ public class SimpleDatabaseHelper implements DatabaseHelper, Reloadable {
 
     @Override
     public void createShop(@NotNull Shop shop, @Nullable Runnable onSuccess, @Nullable Consumer<SQLException> onFailed) {
-        removeShop(shop); //First purge old exist shop before create new shop.
-        String sqlString = "INSERT INTO " + manager.getDatabase().getTablePrefix() + "shops (owner, price, itemConfig, x, y, z, world, unlimited, type, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String table = manager.getDatabase().getTablePrefix() + "shops";
+        String update = manager.getDatabase() instanceof MySQLCore
+                ? " ON DUPLICATE KEY UPDATE owner = VALUES(owner), price = VALUES(price), itemConfig = VALUES(itemConfig),"
+                    + " unlimited = VALUES(unlimited), type = VALUES(type), extra = VALUES(extra)"
+                : " ON CONFLICT (x, y, z, world) DO UPDATE SET owner = excluded.owner, price = excluded.price,"
+                    + " itemConfig = excluded.itemConfig, unlimited = excluded.unlimited, type = excluded.type, extra = excluded.extra";
+        String sqlString = "INSERT INTO " + table + " (owner, price, itemConfig, x, y, z, world, unlimited, type, extra)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" + update;
         manager.addDelayTask(new DatabaseTask(sqlString, new DatabaseTask.Task() {
             @Override
             public void edit(PreparedStatement ps) throws SQLException {
@@ -290,12 +296,26 @@ public class SimpleDatabaseHelper implements DatabaseHelper, Reloadable {
 
     @Override
     public SimpleWarpedResultSet selectTable(String table) throws SQLException {
+        String tableName = manager.getDatabase().getTablePrefix() + table;
+        DatabaseManager.validateIdentifier(tableName);
         DatabaseConnection databaseConnection = manager.getDatabase().getConnection();
-        Statement st = databaseConnection.get().createStatement();
-        String sql = "SELECT * FROM " + manager.getDatabase().getTablePrefix() + table;
-        ResultSet resultSet = st.executeQuery(sql);
-        //Resource closes will complete in this class
-        return new SimpleWarpedResultSet(st, resultSet, databaseConnection);
+        try {
+            Statement statement = databaseConnection.get().createStatement();
+            try {
+                ResultSet result = statement.executeQuery("SELECT * FROM " + tableName);
+                return new SimpleWarpedResultSet(statement, result, databaseConnection);
+            } catch (SQLException | RuntimeException failure) {
+                try {
+                    statement.close();
+                } catch (SQLException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                throw failure;
+            }
+        } catch (SQLException | RuntimeException failure) {
+            databaseConnection.release();
+            throw failure;
+        }
     }
 
     @Override

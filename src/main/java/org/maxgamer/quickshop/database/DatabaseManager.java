@@ -74,6 +74,11 @@ public class DatabaseManager implements Reloadable {
         this.plugin = plugin;
         this.warningSender = new WarningSender(plugin, 600000);
         this.database = dbCore;
+        try {
+            validateIdentifier(dbCore.getTablePrefix() + "shops");
+        } catch (SQLException failure) {
+            throw new ConnectionException("Invalid database table prefix. Use letters, digits, and underscores.");
+        }
         plugin.getReloadManager().register(this);
         init();
 
@@ -102,6 +107,12 @@ public class DatabaseManager implements Reloadable {
                 Util.debugLog("Plugin is disabled but trying create database task, move to Main Thread...");
                 runTask();
             }
+        }
+    }
+
+    static void validateIdentifier(String identifier) throws SQLException {
+        if (!identifier.matches("[A-Za-z0-9_]+")) {
+            throw new SQLException("Invalid database identifier");
         }
     }
 
@@ -137,6 +148,7 @@ public class DatabaseManager implements Reloadable {
      * @throws SQLException If the database isn't connected
      */
     public boolean hasColumn(@NotNull String table, @NotNull String column) throws SQLException {
+        validateIdentifier(table);
         if (!hasTable(table)) {
             return false;
         }
@@ -168,18 +180,16 @@ public class DatabaseManager implements Reloadable {
             return;
         }
         DatabaseConnection dbconnection = this.database.getConnection();
-        //We do not close the connection since is reusable
-        Connection connection = dbconnection.get();
         try {
+            if (!dbconnection.isValid()) {
+                warningSender.sendWarn("Database connection unavailable. Queued writes will retry on the next flush.");
+                return;
+            }
+            Connection connection = dbconnection.get();
             //start our commit
             connection.setAutoCommit(false);
             Timer ctimer = new Timer(true);
             while (true) {
-                if (!dbconnection.isValid()) {
-                    warningSender.sendWarn("Database connection may lost, we are trying reconnecting, if this message appear too many times, you should check your database file(sqlite) and internet connection(mysql).");
-                    return; // Waiting next crycle and hope it success reconnected.
-                }
-
                 Timer timer = new Timer(true);
                 DatabaseTask task = sqlQueue.poll();
                 if (task == null) {
@@ -207,23 +217,25 @@ public class DatabaseManager implements Reloadable {
                                 + "ms) to execute the task, it may cause the network connection with MySQL server or just MySQL server too slow, change to a better MySQL server or switch to a local SQLite database!");
             }
 
-        } catch (SQLException sqle) {
-
-            this.plugin
-                    .getLogger()
-                    .log(Level.WARNING, "Database connection may lost, we are trying reconnecting, if this message appear too many times, you should check your database file(sqlite) and internet connection(mysql).", sqle);
+        } catch (SQLException | RuntimeException failure) {
+            Connection connection = dbconnection.get();
+            try {
+                if (!connection.getAutoCommit()) {
+                    connection.rollback();
+                    connection.setAutoCommit(true);
+                }
+            } catch (SQLException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+                try {
+                    connection.close();
+                } catch (SQLException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            plugin.getLogger().log(Level.WARNING, "Could not flush queued database writes", failure);
         } finally {
             dbconnection.release();
         }
-
-//        try {
-//            this.database.getConnection().commit();
-//        } catch (SQLException e) {
-//            try {
-//                this.database.getConnection().rollback();
-//            } catch (SQLException ignored) {
-//            }
-//        }
     }
 
     /**
@@ -233,8 +245,11 @@ public class DatabaseManager implements Reloadable {
      */
     public void runInstantTask(DatabaseTask task) {
         DatabaseConnection connection = database.getConnection();
-        task.run(connection.get());
-        connection.release();
+        try {
+            task.run(connection.get());
+        } finally {
+            connection.release();
+        }
     }
 
     /**

@@ -31,6 +31,7 @@ public class SimpleWarpedResultSet implements WarpedResultSet {
     private final ResultSet resultSet;
     private final DatabaseConnection databaseConnection;
     private final Statement statement;
+    private boolean closed;
 
     public SimpleWarpedResultSet(Statement statement, ResultSet resultSet, DatabaseConnection databaseConnection) {
         this.statement = statement;
@@ -39,9 +40,15 @@ public class SimpleWarpedResultSet implements WarpedResultSet {
     }
 
     @Override
-    public void close() throws SQLException {
-        resultSet.close();
-        statement.close();
-        databaseConnection.release();
+    public synchronized void close() throws SQLException {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try (Statement ownedStatement = statement; ResultSet ownedResult = resultSet) {
+            // Close the result set before the statement.
+        } finally {
+            databaseConnection.release();
+        }
     }
 }
