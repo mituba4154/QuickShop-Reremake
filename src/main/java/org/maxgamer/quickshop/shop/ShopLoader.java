@@ -172,32 +172,30 @@ public class ShopLoader {
                 plugin.getShopManager().loadShop(shopLocation.getWorld().getName(), shop);
 
                 if (Util.isLoaded(shopLocation)) {
-                    // Load to World
-                    if (!Util.canBeShop(shopLocation.getBlock())) {
-                        Util.debugLog("Target block can't be a shop, removing it from the memory...");
-                        // shop.delete();
-                        valid--;
-                        plugin.getShopManager().removeShop(shop); // Remove from Mem
-                        //TODO: Only remove from memory, so if it actually is a bug, user won't lost all shops.
-                        //TODO: Old shop will be deleted when in same location creating new shop.
-                    } else {
-                        pendingLoading.add(shop);
-                        ++loaded;
-                    }
+                    pendingLoading.add(shop);
+                    ++loaded;
                 } else {
                     loadAfterChunkLoaded++;
                 }
             }
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                for (Shop shop : pendingLoading) {
+            for (Shop shop : pendingLoading) {
+                Location location = shop.getLocation();
+                Bukkit.getRegionScheduler().runDelayed(plugin, location, task -> {
+                    if (shop.isDeleted() || shop.isLoaded() || !Util.isLoaded(location)) {
+                        return;
+                    }
+                    if (!Util.canBeShop(location.getBlock())) {
+                        plugin.getShopManager().removeShop(shop);
+                        return;
+                    }
                     try {
                         shop.onLoad();
+                        shop.update();
                     } catch (Throwable throwable) {
-                        exceptionHandler(throwable, shop.getLocation());
+                        exceptionHandler(throwable, location);
                     }
-                    shop.update();
-                }
-            }, 1);
+                }, 1);
+            }
             this.plugin.getLogger().info(">> Shop Loader Information");
             this.plugin.getLogger().info("Total           shops: " + total);
             this.plugin.getLogger().info("Valid           shops: " + valid);

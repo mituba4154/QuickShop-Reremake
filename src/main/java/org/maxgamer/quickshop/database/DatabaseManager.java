@@ -21,7 +21,8 @@ package org.maxgamer.quickshop.database;
 
 import lombok.Getter;
 import org.bukkit.plugin.IllegalPluginAccessException;
-import org.bukkit.scheduler.BukkitTask;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import org.bukkit.Bukkit;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
@@ -39,6 +40,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.Queue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 /**
@@ -59,7 +61,7 @@ public class DatabaseManager implements Reloadable {
     private final WarningSender warningSender;
     private boolean useQueue;
     @Nullable
-    private BukkitTask task;
+    private ScheduledTask task;
 
     /**
      * Queued database manager. Use queue to solve run SQL make server lagg issue.
@@ -81,7 +83,7 @@ public class DatabaseManager implements Reloadable {
         this.useQueue = plugin.getConfig().getBoolean("database.queue");
         if (task != null) {
             task.cancel();
-            plugin.getDatabaseManager().runTask();
+            runTask();
         }
         DatabaseConnection connection = database.getConnection();
         try {
@@ -93,14 +95,12 @@ public class DatabaseManager implements Reloadable {
         }
         if (useQueue) {
             try {
-                task = plugin.getServer().getScheduler().runTaskTimerAsynchronously(plugin, () -> {
-                    if (!task.isCancelled()) {
-                        plugin.getDatabaseManager().runTask();
-                    }
-                }, 1, plugin.getConfig().getLong("database.queue-commit-interval") * 20);
+                long interval = Math.max(1, plugin.getConfig().getLong("database.queue-commit-interval"));
+                task = Bukkit.getAsyncScheduler().runAtFixedRate(plugin, scheduled -> runTask(),
+                        50, TimeUnit.SECONDS.toMillis(interval), TimeUnit.MILLISECONDS);
             } catch (IllegalPluginAccessException e) {
                 Util.debugLog("Plugin is disabled but trying create database task, move to Main Thread...");
-                plugin.getDatabaseManager().runTask();
+                runTask();
             }
         }
     }

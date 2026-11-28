@@ -19,6 +19,8 @@
 
 package org.maxgamer.quickshop.listener;
 
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -43,13 +45,21 @@ public class ChunkListener extends AbstractQSListener {
         if (e.isNewChunk()) {
             return;
         }
-        final Map<Location, Shop> inChunk = plugin.getShopManager().getShops(e.getChunk());
-        if (inChunk == null) {
+        Chunk chunk = e.getChunk();
+        if (plugin.getShopManager().getShops(chunk) == null) {
             return;
         }
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            for (Shop shop : inChunk.values()) {
-                shop.onLoad();
+        Bukkit.getRegionScheduler().runDelayed(plugin, chunk.getWorld(), chunk.getX(), chunk.getZ(), task -> {
+            if (!chunk.isLoaded()) {
+                return;
+            }
+            Map<Location, Shop> inChunk = plugin.getShopManager().getShops(chunk);
+            if (inChunk != null) {
+                for (Shop shop : inChunk.values()) {
+                    if (!shop.isDeleted() && !shop.isLoaded()) {
+                        shop.onLoad();
+                    }
+                }
             }
         }, 1);
     }

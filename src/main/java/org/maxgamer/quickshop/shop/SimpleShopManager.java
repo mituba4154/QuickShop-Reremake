@@ -166,7 +166,7 @@ public class SimpleShopManager implements ShopManager, Reloadable {
 
     @Override
     public ReloadResult reloadModule() {
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, this::init);
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> init());
         return ReloadResult.builder().status(ReloadStatus.SCHEDULED).build();
     }
 
@@ -502,11 +502,13 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         event.callEvent();
         String finalMessage = event.getMessage();
 
-        Util.mainThreadRun(() -> {
+        Runnable process = () -> {
             if (!p.isOnline() || !actions.remove(p.getUniqueId(), info)) {
                 return;
             }
-            if (info.getLocation().getWorld() != p.getLocation().getWorld()
+            if (!info.getLocation().isWorldLoaded()
+                    || !Bukkit.isOwnedByCurrentRegion(info.getLocation())
+                    || info.getLocation().getWorld() != p.getWorld()
                     || info.getLocation().distanceSquared(p.getLocation()) > 25) {
                 plugin.text().of(p, "not-looking-at-shop").send();
                 return;
@@ -554,7 +556,12 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             } else if (info.getAction() == ShopAction.BUY) {
                 actionTrade(p, info, finalMessage);
             }
-        });
+        };
+        if (Bukkit.isOwnedByCurrentRegion(p)) {
+            process.run();
+        } else {
+            p.getScheduler().run(plugin, task -> process.run(), () -> actions.remove(p.getUniqueId(), info));
+        }
     }
 
     /**

@@ -974,8 +974,8 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
             this.shopCache = null;
         }
 
-        signUpdateWatcher = new SignUpdateWatcher();
-        shopContainerWatcher = new ShopContainerWatcher();
+        signUpdateWatcher = new SignUpdateWatcher(this);
+        shopContainerWatcher = new ShopContainerWatcher(this);
         /* Load all shops. */
         shopLoader = new ShopLoader(this);
         shopLoader.loadShops();
@@ -1045,10 +1045,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         }.runTaskLater(this, 1);
         Util.debugLog("Registering watchers...");
         calendarWatcher = new CalendarWatcher(this);
-        // shopVaildWatcher.runTaskTimer(this, 0, 20 * 60); // Nobody use it
-        timerTaskList.add(signUpdateWatcher.runTaskTimer(this, 0, 10));
-        timerTaskList.add(shopContainerWatcher.runTaskTimer(this, 0, 5)); // Nobody use it
-
         if (logWatcher != null) {
             timerTaskList.add(logWatcher.runTaskTimerAsynchronously(this, 10, 10));
             getLogger().info("Log actions is enabled, actions will log in the qs.log file!");

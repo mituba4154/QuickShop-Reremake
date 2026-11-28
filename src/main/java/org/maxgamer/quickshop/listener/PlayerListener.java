@@ -438,9 +438,8 @@ public class PlayerListener extends AbstractQSListener {
         // Notify the player any messages they were sent
         if (plugin.getConfig().getBoolean("shop.auto-fetch-shop-messages")) {
             //Run Task later to make sure locale is correct
-            plugin.getServer().getScheduler().runTaskLater(plugin, () ->
-                            MsgUtil.flush(PlayerFinder.findOfflinePlayerByUUID(e.getPlayer().getUniqueId()))
-                    , 50);
+            Player player = e.getPlayer();
+            player.getScheduler().runDelayed(plugin, task -> MsgUtil.flush(player), null, 50);
         }
     }
 
