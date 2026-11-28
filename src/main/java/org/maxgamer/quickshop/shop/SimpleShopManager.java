@@ -102,6 +102,9 @@ public class SimpleShopManager implements ShopManager, Reloadable {
 
     private final Map<UUID, Info> actions = Maps.newConcurrentMap();
 
+    /* 取引実行中のショップ（ランタイム ID） */
+    private final Set<UUID> tradingShops = Sets.newConcurrentHashSet();
+
     private final QuickShop plugin;
     private final Cache<UUID, Shop> shopRuntimeUUIDCaching =
             CacheBuilder.newBuilder()
@@ -728,6 +731,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             @NotNull Shop shop,
             int amount) {
         Util.ensureThread(false);
+        runExclusiveTrade(buyer, shop, () -> buyLocked(buyer, buyerInventory, eco, info, shop, amount));
+    }
+
+    private void buyLocked(UUID buyer, Inventory buyerInventory, AbstractEconomy eco, Info info, Shop shop, int amount) {
         if (shopIsNotValid(buyer, info, shop)) {
             return;
         }
@@ -1109,6 +1116,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             @NotNull Shop shop,
             int amount) {
         Util.ensureThread(false);
+        runExclusiveTrade(seller, shop, () -> sellLocked(seller, sellerInventory, eco, info, shop, amount));
+    }
+
+    private void sellLocked(UUID seller, Inventory sellerInventory, AbstractEconomy eco, Info info, Shop shop, int amount) {
         if (shopIsNotValid(seller, info, shop)) {
             return;
         }
@@ -1239,6 +1250,30 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         sendPurchaseSuccess(seller, shop, amount, total);
         ShopSuccessPurchaseEvent se = new ShopSuccessPurchaseEvent(shop, seller, sellerInventory, amount, total, taxModifier);
         plugin.getServer().getPluginManager().callEvent(se);
+    }
+
+    /**
+     * 取引はショップのリージョンスレッドで、取引者のインベントリも同じスレッドが所有している場合だけ実行する。
+     * 同じショップへの取引がイベントリスナー等から再入した場合は二重取引を防ぐため拒否する。
+     */
+    private void runExclusiveTrade(UUID trader, Shop shop, Runnable trade) {
+        Location location = shop.getLocation();
+        Player player = plugin.getServer().getPlayer(trader);
+        if (!location.isWorldLoaded() || !Bukkit.isOwnedByCurrentRegion(location)
+                || (player != null && !Bukkit.isOwnedByCurrentRegion(player))) {
+            plugin.text().of(trader, "not-looking-at-shop").send();
+            return;
+        }
+        UUID key = shop.getRuntimeRandomUniqueId();
+        if (!tradingShops.add(key)) {
+            plugin.text().of(trader, "purchase-failed").send();
+            return;
+        }
+        try {
+            trade.run();
+        } finally {
+            tradingShops.remove(key);
+        }
     }
 
     private boolean completeTradeItems(Shop shop, Info info, UUID trader, Inventory inventory,

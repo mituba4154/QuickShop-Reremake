@@ -335,8 +335,7 @@ public class ContainerShop implements Shop {
         boolean result = this.moderator.addStaff(player);
         update();
         if (result) {
-            Util.mainThreadRun(() -> plugin.getServer().getPluginManager()
-                    .callEvent(new ShopModeratorChangedEvent(this, this.moderator)));
+            plugin.getServer().getPluginManager().callEvent(new ShopModeratorChangedEvent(this, this.moderator));
         }
         return result;
     }
@@ -357,64 +356,16 @@ public class ContainerShop implements Shop {
             this.sell(buyer, buyerInventory, loc2Drop, Math.negateExact(amount));
             return;
         }
-        amount = Math.multiplyExact(amount, item.getAmount());
-        ItemStack[] contents = buyerInventory.getContents();
-        if (this.isUnlimited() && !isAlwaysCountingContainer) {
-            for (int i = 0; amount > 0 && i < contents.length; i++) {
-                ItemStack stack = contents[i];
-                if (stack == null || stack.getType() == Material.AIR) {
-                    continue; // No item
-                }
-                if (matches(stack)) {
-                    int stackSize = Math.min(amount, stack.getAmount());
-                    stack.setAmount(stack.getAmount() - stackSize);
-                    amount -= stackSize;
-                }
-            }
-            // Send the players new inventory to them
-            buyerInventory.setContents(contents);
-            this.setSignText();
-            // This should not happen.
-            if (amount > 0) {
-                plugin.getLogger().log(
-                        Level.WARNING,
-                        "Could not take all items from a players inventory on purchase! "
-                                + buyer
-                                + ", missing: "
-                                + amount
-                                + ", item: "
-                                + Util.getItemStackName(this.getItem())
-                                + "!");
-            }
-        } else {
-            Inventory chestInv = this.getInventory();
-            for (int i = 0; amount > 0 && i < contents.length; i++) {
-                ItemStack item = contents[i];
-                if (item != null && this.matches(item)) {
-                    // Copy it, we don't want to interfere
-                    item = item.clone();
-                    // Amount = total, item.getAmount() = how many items in the
-                    // stack
-                    int stackSize = Math.min(amount, item.getAmount());
-                    // If Amount is item.getAmount(), then this sets the amount
-                    // to 0
-                    // Else it sets it to the remainder
-                    contents[i].setAmount(contents[i].getAmount() - stackSize);
-                    // We can modify this, it is a copy.
-                    item.setAmount(stackSize);
-                    // Add the items to the players inventory
-                    Objects.requireNonNull(chestInv).addItem(item);
-                    amount -= stackSize;
-                }
-            }
-            // Now update the players inventory.
-            buyerInventory.setContents(contents);
-
-            //Update sign
-            this.setSignText();
-            if (attachedShop != null) {
-                attachedShop.setSignText();
-            }
+        if (amount == 0) {
+            return;
+        }
+        // 溢れ分を捨てないよう、全量移動できない場合は在庫を元に戻して失敗させる
+        if (!ShopInventoryTransfer.move(this, buyerInventory, amount, false, plugin.getLogger())) {
+            throw new IllegalStateException("Could not move " + amount + " units from " + buyer + " into the shop at " + location);
+        }
+        this.setSignText();
+        if (attachedShop != null) {
+            attachedShop.setSignText();
         }
     }
 
@@ -470,8 +421,7 @@ public class ContainerShop implements Shop {
     public void clearStaffs() {
         setDirty();
         this.moderator.clearStaffs();
-        Util.mainThreadRun(() -> plugin.getServer().getPluginManager()
-                .callEvent(new ShopModeratorChangedEvent(this, this.moderator)));
+        plugin.getServer().getPluginManager().callEvent(new ShopModeratorChangedEvent(this, this.moderator));
         update();
     }
 
@@ -482,7 +432,7 @@ public class ContainerShop implements Shop {
         boolean result = this.moderator.delStaff(player);
         update();
         if (result) {
-            Util.mainThreadRun(() -> plugin.getServer().getPluginManager().callEvent(new ShopModeratorChangedEvent(this, this.moderator)));
+            plugin.getServer().getPluginManager().callEvent(new ShopModeratorChangedEvent(this, this.moderator));
         }
         return result;
     }
@@ -740,7 +690,7 @@ public class ContainerShop implements Shop {
             while (amount > 0) {
                 int stackSize = Math.min(amount, itemMaxStackSize);
                 item.setAmount(stackSize);
-                sellerInventory.addItem(item);
+                floor.addAll(sellerInventory.addItem(item.clone()).values());
                 amount -= stackSize;
             }
         } else {
