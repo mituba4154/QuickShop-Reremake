@@ -1324,7 +1324,10 @@ object Util {
         if (Bukkit.isPrimaryThread()) {
             runnable.run()
         } else {
-            Bukkit.getGlobalRegionScheduler().execute(QuickShop.getInstance(), runnable)
+            val plugin = QuickShop.getInstance()
+            // 無効化後は予約できず、予約済みでも実行しない
+            if (!plugin.isEnabled) return
+            Bukkit.getGlobalRegionScheduler().execute(plugin) { if (plugin.isEnabled) runnable.run() }
         }
     }
 
@@ -1336,7 +1339,10 @@ object Util {
         if (Bukkit.isOwnedByCurrentRegion(location)) {
             runnable.run()
         } else {
-            Bukkit.getRegionScheduler().execute(QuickShop.getInstance(), location, runnable)
+            val plugin = QuickShop.getInstance()
+            // 無効化後は予約できず、予約済みでも実行しない
+            if (!plugin.isEnabled) return
+            Bukkit.getRegionScheduler().execute(plugin, location) { if (plugin.isEnabled) runnable.run() }
         }
     }
 

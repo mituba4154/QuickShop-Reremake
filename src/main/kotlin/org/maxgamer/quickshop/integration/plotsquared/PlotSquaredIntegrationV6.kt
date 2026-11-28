@@ -98,9 +98,9 @@ class PlotSquaredIntegrationV6(plugin: QuickShop) : AbstractQSIntegratedPlugin(p
 
         for (shop in affected) {
             val location = shop.location.clone()
-            if (!location.isWorldLoaded) continue
+            if (!location.isWorldLoaded || !plugin.isEnabled) continue
             plugin.server.regionScheduler.execute(plugin, location) {
-                if (!shop.isDeleted && (owner == null || shop.owner == owner) && stillApplies()) {
+                if (plugin.isEnabled && !shop.isDeleted && (owner == null || shop.owner == owner) && stillApplies()) {
                     shop.delete()
                 }
             }

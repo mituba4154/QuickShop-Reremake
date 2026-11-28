@@ -106,9 +106,9 @@ class IridiumSkyblockIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin
 
     private fun scheduleRemoval(shop: Shop) {
         val location = shop.location.clone()
-        if (!location.isWorldLoaded) return
+        if (!location.isWorldLoaded || !plugin.isEnabled) return
         Bukkit.getRegionScheduler().run(plugin, location) {
-            if (shop.isDeleted || plugin.shopManager.getShop(location, true) !== shop) return@run
+            if (!plugin.isEnabled || shop.isDeleted || plugin.shopManager.getShop(location, true) !== shop) return@run
             plugin.logEvent(ShopRemoveLog(Util.getNilUniqueId(), "IridiumSkyblock island membership changed",
                 shop.saveToInfoStorage()))
             shop.delete()

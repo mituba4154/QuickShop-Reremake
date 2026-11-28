@@ -52,9 +52,11 @@ class WorldEditBlockListener internal constructor(
         }
         val location = Location(bukkitWorld, position.blockX.toDouble(), position.blockY.toDouble(), position.blockZ.toDouble())
         val shop = plugin.shopManager.getShop(location, true) ?: return true
+        // 無効化後に予約すると例外で WorldEdit の編集が失敗するため、予約しない
+        if (!plugin.isEnabled) return true
         // WorldEdit は任意のスレッドから呼ばれ得るため、ショップを所有するリージョンで検証してから削除する
         Bukkit.getRegionScheduler().run(plugin, location) {
-            if (shop.isDeleted || plugin.shopManager.getShop(location, true) !== shop || Util.canBeShop(location.block)) {
+            if (!plugin.isEnabled || shop.isDeleted || plugin.shopManager.getShop(location, true) !== shop || Util.canBeShop(location.block)) {
                 return@run
             }
             plugin.logger.info("Removing shop at $location because its container was removed by WorldEdit.")

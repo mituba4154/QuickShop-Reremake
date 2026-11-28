@@ -117,9 +117,9 @@ class TownyIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin(plugin), 
 
     private fun scheduleRemoval(shop: Shop) {
         val location = shop.location.clone()
-        if (!location.isWorldLoaded) return
+        if (!location.isWorldLoaded || !plugin.isEnabled) return
         Bukkit.getRegionScheduler().run(plugin, location) {
-            if (!shop.isDeleted && plugin.shopManager.getShop(location, true) === shop) shop.delete()
+            if (plugin.isEnabled && !shop.isDeleted && plugin.shopManager.getShop(location, true) === shop) shop.delete()
         }
     }
 
