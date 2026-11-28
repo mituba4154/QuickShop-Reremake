@@ -49,7 +49,7 @@ class WorldListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         // Nothing in the old world, therefore we don't care. No locations to update.
         val oldInWorld = plugin.shopManager.getShops(world.name) ?: return
         // New world data
-        val inWorld: MutableMap<ShopChunk, Map<Location, Shop>> = ConcurrentHashMap(1)
+        val inWorld: MutableMap<ShopChunk, MutableMap<Location, Shop>> = ConcurrentHashMap(1)
         for ((shopChunk, oldInChunk) in oldInWorld) {
             val inChunk: MutableMap<Location, Shop> = ConcurrentHashMap(1)
             // Put the new chunk were the old chunk was
