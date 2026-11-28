@@ -31,11 +31,11 @@ import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Path;
 import java.lang.reflect.Method;
-import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -201,15 +201,12 @@ public final class EnvironmentChecker {
 
     @EnvCheckEntry(name = "Potential Infection Characteristics Check", priority = 1, stage = {EnvCheckEntry.Stage.ON_LOAD, EnvCheckEntry.Stage.ON_ENABLE})
     public ResultContainer potentialCheck() {
-        String jarPath = this.getClass().getProtectionDomain().getCodeSource().getLocation().getFile();
-        try {
-            jarPath = URLDecoder.decode(jarPath, "UTF-8");
-            Util.debugLog("JarPath selected: " + jarPath);
-            ZipFile zipFile = new ZipFile(jarPath);
-            Enumeration<? extends ZipEntry> zipEntryEnumeration = zipFile.entries();
+        try (ZipFile zipFile = new ZipFile(Path.of(getClass().getProtectionDomain()
+                .getCodeSource().getLocation().toURI()).toFile())) {
+            var entries = zipFile.entries();
             boolean found = false;
-            while(zipEntryEnumeration.hasMoreElements()){
-                ZipEntry entry = zipEntryEnumeration.nextElement();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
                 if(entry.getName().startsWith("javassist") || entry.getName().startsWith(".")){
                     found = true;
                     this.reportMaker.potentialInfected(entry);
@@ -223,7 +220,7 @@ public final class EnvironmentChecker {
                 plugin.getLogger().log(Level.WARNING, "ALERT: QuickShop detected Potential Infection, this jar may already infected by malware, stop the server and create full server backup immediately, run virus scan and contact the QuickShop support if you need!");
                 return new ResultContainer(CheckResult.KILL_SERVER, "Potential Infection detected, Killing server process...");
             }
-        } catch (IOException e) {
+        } catch (IOException | URISyntaxException e) {
             plugin.getLogger().log(Level.WARNING, "ALERT: QuickShop cannot validate itself. This may be caused by you having deleted QuickShop's jar while the server is running.", e);
             return new ResultContainer(CheckResult.KILL_SERVER, "Failed to validate files in jar! Security may be compromised!");
         }
@@ -273,14 +270,6 @@ public final class EnvironmentChecker {
             return new ResultContainer(CheckResult.WARNING, "Unsupported outdated JRE version detected.");
         }
         return new ResultContainer(CheckResult.PASSED, "Java is up-to-date: " + System.getProperty("java.version"));
-    }
-
-    @EnvCheckEntry(name = "Old QuickShop Test", priority = 3)
-    public ResultContainer oldQuickShopTest() {
-        if (Util.isClassAvailable("org.maxgamer.quickshop.Util.NMS")) {
-            return new ResultContainer(CheckResult.STOP_WORKING, "FATAL: Old QuickShop build is installed! You must remove old QuickShop jar from the plugins folder!");
-        }
-        return new ResultContainer(CheckResult.PASSED, "No old QuickShop jar installled on this server");
     }
 
     public boolean isForgeBasedServer() {

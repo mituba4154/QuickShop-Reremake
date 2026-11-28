@@ -38,8 +38,6 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.entity.ItemSpawnEvent;
-import org.bukkit.plugin.InvalidDescriptionException;
-import org.bukkit.plugin.InvalidPluginException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginManager;
@@ -95,7 +93,6 @@ import org.maxgamer.quickshop.listener.SignListener;
 import org.maxgamer.quickshop.listener.WorldListener;
 import org.maxgamer.quickshop.listener.worldedit.WorldEditAdapter;
 import org.maxgamer.quickshop.localization.text.SimpleTextManager;
-import org.maxgamer.quickshop.nonquickshopstuff.com.rylinaux.plugman.util.PluginUtil;
 import org.maxgamer.quickshop.permission.PermissionManager;
 import org.maxgamer.quickshop.shop.ShopLoader;
 import org.maxgamer.quickshop.shop.ShopPurger;
@@ -138,10 +135,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -427,7 +422,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
             }
         }
         if (getConfig().getBoolean("plugin.WorldEdit")) {
-            //  GameVersion gameVersion = GameVersion.get(nmsVersion);
             this.worldEditPlugin = Bukkit.getPluginManager().getPlugin("WorldEdit");
             if (this.worldEditPlugin != null && worldEditPlugin.isEnabled()) {
                 if (Util.verifyClassLoader(worldEditPlugin) && Util.loadClassAndCheckName(worldEditPlugin, "com.sk89q.worldedit.bukkit.WorldEditPlugin")) {
@@ -780,26 +774,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     }
 
     public void reload() {
-        PluginManager pluginManager = getServer().getPluginManager();
-        try {
-            File file = Paths.get(getClass().getProtectionDomain().getCodeSource().getLocation().toURI()).toFile();
-            if (!file.exists()) {
-                throw new IllegalStateException("Failed to reload QuickShop! Please consider restarting the server. (Failed to find plugin jar)");
-            }
-            Throwable throwable = PluginUtil.unload(this);
-            if (throwable != null) {
-                throw new IllegalStateException("Failed to reload QuickShop! Please consider restarting the server. (Plugin unloading has failed)", throwable);
-            }
-            Plugin plugin = pluginManager.loadPlugin(file);
-            if (plugin != null) {
-                plugin.onLoad();
-                pluginManager.enablePlugin(plugin);
-            } else {
-                throw new IllegalStateException("Failed to reload QuickShop! Please consider restarting the server. (Plugin loading has failed)");
-            }
-        } catch (URISyntaxException | InvalidDescriptionException | InvalidPluginException e) {
-            throw new RuntimeException("Failed to reload QuickShop! Please consider restarting the server.", e);
-        }
+        reloadManager.reload();
     }
 
     private void initConfiguration() {

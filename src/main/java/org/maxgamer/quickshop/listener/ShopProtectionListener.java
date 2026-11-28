@@ -23,8 +23,6 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -36,9 +34,9 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.SpongeAbsorbEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.HopperInventorySearchEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.world.StructureGrowEvent;
-import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.inventory.InventoryHolder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -51,10 +49,7 @@ import org.maxgamer.quickshop.util.logging.container.ShopRemoveLog;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 
-import java.io.File;
-import java.lang.reflect.Field;
 import java.util.List;
-import java.util.logging.Level;
 
 public class ShopProtectionListener extends AbstractProtectionListener {
 
@@ -70,127 +65,12 @@ public class ShopProtectionListener extends AbstractProtectionListener {
     private void init() {
         this.sendProtectionAlert = plugin.getConfig().getBoolean("send-shop-protection-alert", false);
         useEnhanceProtection = plugin.getConfig().getBoolean("shop.enchance-shop-protect", true);
-        scanAndFixPaperListener();
     }
 
     @Override
     public ReloadResult reloadModule() {
         init();
         return ReloadResult.builder().status(ReloadStatus.SUCCESS).build();
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onWorldLoad(WorldLoadEvent event) {
-        scanAndFixPaperListener();
-    }
-
-    public void scanAndFixPaperListener() {
-        if (!plugin.getConfig().getBoolean("protect.hopper")) {
-            return;
-        }
-        if (!Util.isClassAvailable("com.destroystokyo.paper.PaperWorldConfig")) {
-            return;
-        }
-        Util.debugLog("QuickShop is scanning all worlds settings about disableHopperMoveEvents disabled worlds");
-        plugin.getServer().getWorlds().forEach(world -> {
-            if (plugin.getShopManager().getShopsInWorld(world).isEmpty()) {
-                return;
-            }
-            //Checking and changing memory value and file
-            //Value for store results
-            boolean disableHopperMoveEvents;
-            //Reading and changing memory value
-            try {
-                Field worldServerF = world.getClass().getDeclaredField("world");
-                worldServerF.setAccessible(true);
-                Object worldServer = worldServerF.get(world);
-                Field paperConfigF = worldServer.getClass().getSuperclass().getDeclaredField("paperConfig");
-                paperConfigF.setAccessible(true);
-                Object paperWorldConfig = paperConfigF.get(worldServer);
-                Field disableHopperMoveEventsF;
-                //Old version
-                try {
-                    disableHopperMoveEventsF = paperWorldConfig.getClass().getDeclaredField("disableHopperMoveEvents");
-                    disableHopperMoveEventsF.setAccessible(true);
-                    disableHopperMoveEvents = disableHopperMoveEventsF.getBoolean(paperWorldConfig);
-                    if (disableHopperMoveEvents) {
-                        disableHopperMoveEventsF.setBoolean(paperWorldConfig, false);
-                    }
-                    // New version
-                } catch (NoSuchFieldException e) {
-                    Field hopperF = paperWorldConfig.getClass().getDeclaredField("hopper");
-                    hopperF.setAccessible(true);
-                    Object hopperConfig = hopperF.get(paperWorldConfig);
-                    disableHopperMoveEventsF = hopperConfig.getClass().getDeclaredField("disableMoveEvent");
-                    disableHopperMoveEventsF.setAccessible(true);
-                    disableHopperMoveEvents = disableHopperMoveEventsF.getBoolean(hopperConfig);
-                    if (disableHopperMoveEvents) {
-                        disableHopperMoveEventsF.setBoolean(hopperConfig, false);
-                    }
-                }
-
-                //Printing warning
-                if (disableHopperMoveEvents) {
-                    plugin.getServer().getScheduler().runTask(plugin, () -> {
-                        plugin.getLogger()
-                                .warning("World " + world.getName()
-                                        + " have shops and Hopper protection is enabled. But we detected" +
-                                        " \"disableHopperMoveEvents\" options in \"paper.yml\" is activated, so QuickShop already automatic disabled it.");
-                        plugin.getLogger()
-                                .warning("If you still want keep enable disableHopperMoveEvents enables " +
-                                        "in this world, please disable Hopper protection or make sure no shops in this world.");
-
-                    });
-                }
-                //File related changes
-                if (disableHopperMoveEvents) {
-                    //Current work dir
-                    File serverRoot = new File(".");
-                    File paperConfigYaml = new File(serverRoot, "paper.yml");
-                    //Old version
-                    if (paperConfigYaml.exists()) {
-                        YamlConfiguration yamlConfiguration = YamlConfiguration.loadConfiguration(paperConfigYaml);
-                        ConfigurationSection worldsSection = yamlConfiguration.getConfigurationSection("world-settings");
-                        ConfigurationSection defaultWorldSection;
-                        ConfigurationSection perWorldSection;
-                        if (worldsSection != null) {
-                            perWorldSection = worldsSection.getConfigurationSection(world.getName());
-                            defaultWorldSection = worldsSection.getConfigurationSection("default");
-                            if (checkAndEnableMoveEvent(perWorldSection) || checkAndEnableMoveEvent(defaultWorldSection)) {
-                                yamlConfiguration.save(paperConfigYaml);
-                            }
-                        }
-                        //New version
-                    } else {
-                        File paperConfigYamlNew = serverRoot.toPath().resolve("config").resolve("paper-world-defaults.yml").toFile();
-                        if (paperConfigYamlNew.exists()) {
-                            YamlConfiguration yamlConfiguration = YamlConfiguration.loadConfiguration(paperConfigYamlNew);
-                            if (checkAndEnableMoveEvent(yamlConfiguration)) {
-                                yamlConfiguration.save(paperConfigYamlNew);
-                            }
-                        }
-                        File paperConfigPerWorldYamlNew = serverRoot.toPath().resolve(world.getName()).resolve("paper-world.yml").toFile();
-                        if (paperConfigPerWorldYamlNew.exists()) {
-                            YamlConfiguration yamlConfiguration = YamlConfiguration.loadConfiguration(paperConfigPerWorldYamlNew);
-                            if (checkAndEnableMoveEvent(yamlConfiguration)) {
-                                yamlConfiguration.save(paperConfigPerWorldYamlNew);
-                            }
-                        }
-                    }
-                }
-            } catch (Exception ex) {
-                plugin.getLogger().log(Level.WARNING, "Failed to automatic disable disable-move-event for world [" + world.getName() + "], please disable it by yourself or player can steal items from shops.", ex);
-            }
-        });
-    }
-
-    private boolean checkAndEnableMoveEvent(ConfigurationSection section) {
-        if (section != null && section.isSet("hopper.disable-move-event") && section.getBoolean("hopper.disable-move-event")) {
-            section.set("hopper.disable-move-event", false);
-            section.set("hopper.disable-move-event-quickshop-tips", "QuickShop automatic disabled this due it will allow other players steal items from shop. This notice only shown when have shops in current world and hopper protection is on and also disable-move-event turned on.");
-            return true;
-        }
-        return false;
     }
 
     //Prevent skulker box or shop sign being pushed, see https://github.com/PotatoCraft-Studio/QuickShop-Reremake/issues/248
@@ -316,6 +196,25 @@ public class ShopProtectionListener extends AbstractProtectionListener {
             } else {
                 plugin.logEvent(new ShopRemoveLog(Util.getNilUniqueId(), "BlockBreak(explode)", shop.saveToInfoStorage()));
                 shop.delete();
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onHopperSearch(HopperInventorySearchEvent event) {
+        if (!plugin.getConfig().getBoolean("protect.hopper")
+                || event.getContainerType() != HopperInventorySearchEvent.ContainerType.SOURCE
+                || event.getInventory() == null) {
+            return;
+        }
+        Location source = event.getInventory().getLocation();
+        if (source == null) {
+            source = event.getSearchBlock().getLocation();
+        }
+        if (getShopRedstone(source, true) != null) {
+            event.setInventory(null);
+            if (sendProtectionAlert) {
+                MsgUtil.sendGlobalAlert("[QuickShop] Blocked item extraction at " + event.getBlock().getLocation());
             }
         }
     }
