@@ -316,7 +316,10 @@ open class EconomyTransaction(
         if (steps != TransactionSteps.DONE) {
             return false
         }
-        rollback(true)
+        // 受け取り側（税・入金先）から取り戻せなかったら、支払った側へは返さずに止める。
+        // 続けて返金すると、受け取り側が既に使った分だけ通貨が増える（取り消しの失敗を通貨の複製にしない）。
+        // 止めた時点の状態は withdrawalRefunded などで分かり、呼び出し側は支払った側に品物を渡す。
+        rollback(false)
         return (from == null || withdrawalRefunded) && (to == null || depositReclaimed) && (!taxDeposited || taxReclaimed)
     }
 
