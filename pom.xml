@@ -195,6 +195,10 @@
             <url>https://ci.ender.zone/plugin/repository/everything/</url>
         </repository>
         <repository>
+            <id>modrinth</id>
+            <url>https://api.modrinth.com/maven</url>
+        </repository>
+        <repository>
             <id>jitpack.io</id>
             <url>https://jitpack.io</url>
         </repository>
@@ -419,12 +423,12 @@
             <version>${paper.api.version}</version>
             <scope>provided</scope>
         </dependency>
+        <!-- Spartan の公開 API（旧 me.vagdedes.spartan.api を互換層として含む）。Modrinth Maven から取得し、同梱しない -->
         <dependency>
-            <groupId>me.vagdedes.spartan</groupId>
-            <artifactId>SpartanAPI</artifactId>
-            <version>9.1</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/lib/SpartanAPI-9.1.jar</systemPath>
+            <groupId>maven.modrinth</groupId>
+            <artifactId>spartan-anticheat</artifactId>
+            <version>4.0.9.0</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>com.sk89q.worldedit</groupId>
@@ -500,13 +504,6 @@
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>
             <version>9.9.1</version>
-        </dependency>
-        <dependency>
-            <groupId>org.primesoft.blockshub</groupId>
-            <artifactId>BlocksHub</artifactId>
-            <version>3.2.1</version>
-            <scope>system</scope>
-            <systemPath>${project.basedir}/lib/BlocksHub-3.2.1.jar</systemPath>
         </dependency>
         <dependency>
             <groupId>com.github.PotatoCraft-Studio</groupId>

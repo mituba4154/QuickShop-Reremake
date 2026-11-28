@@ -39,7 +39,6 @@ import org.maxgamer.quickshop.util.holder.Result as CheckResult
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.util.reload.Reloadable
-import org.primesoft.blockshub.BlocksHubBukkit
 
 /**
  * A helper to resolve issue around other plugins with BlockBreakEvent
@@ -102,8 +101,8 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
 
         val blocksHubPlugin = plugin.blocksHubPlugin
         if (blocksHubPlugin != null) {
-            val api = (blocksHubPlugin as BlocksHubBukkit).api
-            val bhCanBuild = api.hasAccess(player.uniqueId, api.getWorld(block.world.name), block.x.toDouble(), block.y.toDouble(), block.z.toDouble())
+            val bhCanBuild = blocksHubAccess(blocksHubPlugin, player.uniqueId, block.world.name,
+                block.x.toDouble(), block.y.toDouble(), block.z.toDouble())
             if (plugin.config.getBoolean("plugin.BlockHub.only")) {
                 Util.debugLog("BlocksHub only mode response: $bhCanBuild")
                 return CheckResult("BlocksHub")
@@ -188,4 +187,29 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
         init()
         return ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
     }
+
+    /**
+     * BlocksHub の公開 API `IBlocksHubApiProvider#getApi().hasAccess(UUID, String, double, double, double)` を呼ぶ。
+     * BlocksHub は再配布条件の確認できる Maven 成果物が無いため、コンパイル時依存を持たず実行時に解決する。
+     */
+    private fun blocksHubAccess(provider: Any, player: java.util.UUID, world: String, x: Double, y: Double, z: Double): Boolean =
+        try {
+            val loader = provider.javaClass.classLoader
+            val providerType = Class.forName("org.primesoft.blockshub.IBlocksHubApiProvider", false, loader)
+            val apiType = Class.forName("org.primesoft.blockshub.IBlocksHubApi", false, loader)
+            val api = providerType.getMethod("getApi").invoke(provider)
+                ?: throw IllegalStateException("BlocksHub did not provide its API")
+            val hasAccess = apiType.getMethod(
+                "hasAccess", java.util.UUID::class.java, String::class.java,
+                Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, Double::class.javaPrimitiveType
+            )
+            hasAccess.invoke(api, player, world, x, y, z) as Boolean
+        } catch (failure: ReflectiveOperationException) {
+            // 判定できない場合は保護を迂回させない
+            plugin.logger.log(java.util.logging.Level.WARNING, "Could not query BlocksHub; denying access.", failure)
+            false
+        } catch (failure: RuntimeException) {
+            plugin.logger.log(java.util.logging.Level.WARNING, "Could not query BlocksHub; denying access.", failure)
+            false
+        }
 }
