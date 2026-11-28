@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ReloadableContainer.java
+ * This file is a part of project QuickShop, the name is ShopPriceChangedLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,26 +17,15 @@
  *
  */
 
-package org.maxgamer.quickshop.util.reload;
+package org.maxgamer.quickshop.util.logging.container
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import org.jetbrains.annotations.Nullable;
+import org.maxgamer.quickshop.api.shop.ShopInfoStorage
 
-import java.lang.ref.WeakReference;
-import java.lang.reflect.Method;
-
-@Data
-@Builder
-@AllArgsConstructor
-public class ReloadableContainer {
-    @Nullable
-    private WeakReference<Reloadable> reloadable;
-    @Nullable
-    private Method reloadableMethod;
-
-    public boolean isObject() {
-        return reloadable != null;
-    }
+data class ShopPriceChangedLog(
+    var shop: ShopInfoStorage?,
+    var oldPrice: Double,
+    var newPrice: Double
+) : ReadableLog {
+    override fun toReadableLog(): String =
+        "Shop price at ${shop?.position} was change to $newPrice, from $oldPrice, raw shop data: ${shop?.toJson()}"
 }

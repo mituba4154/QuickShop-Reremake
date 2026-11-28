@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is PlayerEconomyPreCheckLog.java
+ * This file is a part of project QuickShop, the name is Reloadable.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,23 +17,18 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.reload
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-
-import java.util.UUID;
-
-@AllArgsConstructor
-@Data
-public class PlayerEconomyPreCheckLog implements ReadableLog {
-    private static int v = 1;
-    private boolean beforeTrading;
-    private UUID player;
-    private double holding;
-
-    @Override
-    public String toReadableLog() {
-        return (beforeTrading ? "Before Trading: " : "After Trading: ") + player + " has " + holding;
-    }
+/**
+ * Interface that allow class register to ReloadManager
+ */
+interface Reloadable {
+    /**
+     * Callback for reloading
+     *
+     * @return Reloading success
+     * @throws Exception Throws error if module failed to process reloading
+     */
+    @Throws(Exception::class)
+    fun reloadModule(): ReloadResult = ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
 }

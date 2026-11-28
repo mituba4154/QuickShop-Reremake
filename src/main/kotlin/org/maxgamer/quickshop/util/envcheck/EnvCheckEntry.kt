@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ShopCreationLog.java
+ * This file is a part of project QuickShop, the name is EnvCheckEntry.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,25 +17,22 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.envcheck
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import org.maxgamer.quickshop.api.shop.BlockPosition;
-import org.maxgamer.quickshop.api.shop.ShopInfoStorage;
+import java.lang.annotation.Inherited
 
-import java.util.UUID;
-
-@AllArgsConstructor
-@Data
-public class ShopCreationLog implements ReadableLog {
-    private static int v = 1;
-    private UUID creator;
-    private ShopInfoStorage shop;
-    private BlockPosition location;
-
-    @Override
-    public String toReadableLog() {
-        return creator + " create a shop at " + location + ", shop data:" + shop.toJson();
+@MustBeDocumented
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.FUNCTION)
+@Inherited
+annotation class EnvCheckEntry(
+    val name: String = "Unknown EnvCheck Test",
+    val priority: Int = 50,
+    val stage: Array<Stage> = [Stage.ON_ENABLE]
+) {
+    enum class Stage {
+        CONSTRUCTOR,
+        ON_LOAD,
+        ON_ENABLE
     }
 }

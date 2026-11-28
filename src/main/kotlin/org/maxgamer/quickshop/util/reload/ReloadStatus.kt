@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is CheckResult.java
+ * This file is a part of project QuickShop, the name is ReloadStatus.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,17 +17,31 @@
  *
  */
 
-package org.maxgamer.quickshop.util.envcheck;
+package org.maxgamer.quickshop.util.reload
 
-public enum CheckResult {
-    SKIPPED("Skip"), PASSED("Pass"), WARNING("Warning"), STOP_WORKING("Error"), DISABLE_PLUGIN("Fatal"), KILL_SERVER("Kill");
-    private final String display;
+enum class ReloadStatus {
+    /**
+     * Reload successes
+     */
+    SUCCESS,
 
-    CheckResult(String display) {
-        this.display = display;
-    }
+    /**
+     * The object that registered now no reference and has been GC by Java.
+     */
+    OUTDATED,
 
-    public String getDisplay() {
-        return display;
-    }
+    /**
+     * Reload require the server restart
+     */
+    REQUIRE_RESTART,
+
+    /**
+     * Reload has been scheduled, waiting next call to affect
+     */
+    SCHEDULED,
+
+    /**
+     * Oof, reloading exploded, wtf
+     */
+    EXCEPTION,
 }

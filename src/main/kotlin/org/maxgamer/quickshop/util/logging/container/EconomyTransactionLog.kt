@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ShopStackingStatusChangeLog.java
+ * This file is a part of project QuickShop, the name is EconomyTransactionLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,21 +17,21 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.logging.container
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import org.maxgamer.quickshop.shop.ShopLoader;
+import java.util.UUID
 
-@AllArgsConstructor
-@Data
-public class ShopStackingStatusChangeLog implements ReadableLog {
-
-    private static int v = 1;
-    private ShopLoader.ShopRawDatabaseInfo rawDatabaseInfo;
-
-    @Override
-    public String toReadableLog() {
-        return "Shop at " + rawDatabaseInfo.getWorld() + ", x=" + rawDatabaseInfo.getX() + "y=" + rawDatabaseInfo.getY() + " z=" + rawDatabaseInfo.getZ() + " stacking have been changed, data:" + rawDatabaseInfo;
-    }
+data class EconomyTransactionLog(
+    @get:JvmName("isSuccess")
+    var success: Boolean,
+    var from: UUID?,
+    var to: UUID?,
+    var currency: String?,
+    var tax: Double,
+    var taxAccount: UUID?,
+    var amount: Double,
+    var lastError: String?
+) : ReadableLog {
+    override fun toReadableLog(): String =
+        "Economy transaction (Last error: $lastError) ${if (success) "Success" else "Failed"},$from => $to for $amount(currency $currency, tax $tax), tax account is$taxAccount"
 }

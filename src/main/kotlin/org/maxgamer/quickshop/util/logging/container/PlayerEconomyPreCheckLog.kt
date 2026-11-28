@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ShopRemoveLog.java
+ * This file is a part of project QuickShop, the name is PlayerEconomyPreCheckLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,24 +17,16 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.logging.container
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import org.maxgamer.quickshop.api.shop.ShopInfoStorage;
+import java.util.UUID
 
-import java.util.UUID;
-
-@AllArgsConstructor
-@Data
-public class ShopRemoveLog implements ReadableLog {
-    private static int v = 1;
-    private UUID player;
-    private String reason;
-    private ShopInfoStorage shop;
-
-    @Override
-    public String toReadableLog() {
-        return "Shop at " + shop.getPosition() + " was removed by " + player + ", reason:" + reason + ", shop data:" + shop.toJson();
-    }
+data class PlayerEconomyPreCheckLog(
+    @get:JvmName("isBeforeTrading")
+    var beforeTrading: Boolean,
+    var player: UUID?,
+    var holding: Double
+) : ReadableLog {
+    override fun toReadableLog(): String =
+        (if (beforeTrading) "Before Trading: " else "After Trading: ") + player + " has " + holding
 }

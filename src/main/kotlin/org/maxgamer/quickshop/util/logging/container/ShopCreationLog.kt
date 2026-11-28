@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ResultReport.java
+ * This file is a part of project QuickShop, the name is ShopCreationLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,16 +17,16 @@
  *
  */
 
-package org.maxgamer.quickshop.util.envcheck;
+package org.maxgamer.quickshop.util.logging.container
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
+import org.maxgamer.quickshop.api.shop.BlockPosition
+import org.maxgamer.quickshop.api.shop.ShopInfoStorage
+import java.util.UUID
 
-import java.util.Map;
-
-@AllArgsConstructor
-@Data
-public class ResultReport {
-    private final CheckResult finalResult;
-    private final Map<EnvCheckEntry, ResultContainer> results;
+data class ShopCreationLog(
+    var creator: UUID?,
+    var shop: ShopInfoStorage?,
+    var location: BlockPosition?
+) : ReadableLog {
+    override fun toReadableLog(): String = "$creator create a shop at $location, shop data:${shop?.toJson()}"
 }

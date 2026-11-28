@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ReloadResult.java
+ * This file is a part of project QuickShop, the name is ResultContainer.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,23 +17,8 @@
  *
  */
 
-package org.maxgamer.quickshop.util.reload;
+package org.maxgamer.quickshop.util.envcheck
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-
-@Data
-@Builder
-@AllArgsConstructor
-public class ReloadResult {
-    @NotNull
-    private ReloadStatus status;
-    @Nullable
-    private String reason;
-    @Nullable
-    private Throwable exception;
-
+class ResultContainer(val result: CheckResult, resultMessage: String?) {
+    val resultMessage: String = if (resultMessage.isNullOrEmpty()) "null" else resultMessage
 }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is EnvCheckEntry.java
+ * This file is a part of project QuickShop, the name is PluginGlobalAlertLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,24 +17,8 @@
  *
  */
 
-package org.maxgamer.quickshop.util.envcheck;
+package org.maxgamer.quickshop.util.logging.container
 
-import java.lang.annotation.*;
-
-@Documented
-@Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.METHOD)
-@Inherited
-public @interface EnvCheckEntry {
-    String name() default "Unknown EnvCheck Test";
-
-    int priority() default 50;
-
-    Stage[] stage() default Stage.ON_ENABLE;
-
-    enum Stage {
-        CONSTRUCTOR,
-        ON_LOAD,
-        ON_ENABLE
-    }
+data class PluginGlobalAlertLog(var content: String?) : ReadableLog {
+    override fun toReadableLog(): String = "Plugin global alert: $content"
 }

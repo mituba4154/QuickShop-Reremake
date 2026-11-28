@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ReadableLog.java
+ * This file is a part of project QuickShop, the name is ReadableLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,8 +17,12 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.logging.container
 
-public interface ReadableLog {
-    String toReadableLog();
+/**
+ * qs.log に JSON として書き出すログ。フィールド名と宣言順は既存ログの読み込み（/qs logconvert）が
+ * 種類の判別に使うため変えないこと。
+ */
+fun interface ReadableLog {
+    fun toReadableLog(): String
 }

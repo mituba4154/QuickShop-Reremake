@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is PluginGlobalAlertLog.java
+ * This file is a part of project QuickShop, the name is CheckResult.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,19 +17,8 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.envcheck
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-
-@AllArgsConstructor
-@Data
-public class PluginGlobalAlertLog implements ReadableLog {
-    private static int v = 1;
-    private String content;
-
-    @Override
-    public String toReadableLog() {
-        return "Plugin global alert: " + content;
-    }
+enum class CheckResult(val display: String) {
+    SKIPPED("Skip"), PASSED("Pass"), WARNING("Warning"), STOP_WORKING("Error"), DISABLE_PLUGIN("Fatal"), KILL_SERVER("Kill");
 }

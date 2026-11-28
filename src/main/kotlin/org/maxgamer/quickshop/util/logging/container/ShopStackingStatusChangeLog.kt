@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ShopPriceChangedLog.java
+ * This file is a part of project QuickShop, the name is ShopStackingStatusChangeLog.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,22 +17,13 @@
  *
  */
 
-package org.maxgamer.quickshop.util.logging.container;
+package org.maxgamer.quickshop.util.logging.container
 
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import org.maxgamer.quickshop.api.shop.ShopInfoStorage;
+import org.maxgamer.quickshop.shop.ShopLoader
 
-@AllArgsConstructor
-@Data
-public class ShopPriceChangedLog implements ReadableLog {
-    private static int v = 1;
-    private ShopInfoStorage shop;
-    private double oldPrice;
-    private double newPrice;
-
-    @Override
-    public String toReadableLog() {
-        return "Shop price at " + shop.getPosition() + " was change to " + newPrice + ", from " + oldPrice + ", raw shop data: " + shop.toJson();
+data class ShopStackingStatusChangeLog(var rawDatabaseInfo: ShopLoader.ShopRawDatabaseInfo?) : ReadableLog {
+    override fun toReadableLog(): String {
+        val info = rawDatabaseInfo
+        return "Shop at ${info?.world}, x=${info?.x}y=${info?.y} z=${info?.z} stacking have been changed, data:$info"
     }
 }

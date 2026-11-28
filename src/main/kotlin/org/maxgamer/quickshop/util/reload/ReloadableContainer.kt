@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is Reloadable.java
+ * This file is a part of project QuickShop, the name is ReloadableContainer.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,21 +17,15 @@
  *
  */
 
-package org.maxgamer.quickshop.util.reload;
+package org.maxgamer.quickshop.util.reload
 
-/**
- * Interface that allow class register to ReloadManager
- */
-public interface Reloadable {
-    /**
-     * Callback for reloading
-     *
-     * @return Reloading success
-     * @throws Exception Throws error if module failed to process reloading
-     */
-    default ReloadResult reloadModule() throws Exception {
-        return ReloadResult.builder().status(ReloadStatus.SUCCESS).build();
-    }
+import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 
-
+data class ReloadableContainer(
+    val reloadable: WeakReference<Reloadable>?,
+    val reloadableMethod: Method?
+) {
+    val isObject: Boolean
+        get() = reloadable != null
 }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is ReloadStatus.java
+ * This file is a part of project QuickShop, the name is ResultReport.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,28 +17,9 @@
  *
  */
 
-package org.maxgamer.quickshop.util.reload;
+package org.maxgamer.quickshop.util.envcheck
 
-public enum ReloadStatus {
-    /**
-     * Reload successes
-     */
-    SUCCESS,
-    /**
-     * The object that registered now no reference and has been GC by Java.
-     */
-    OUTDATED,
-    /**
-     * Reload require the server restart
-     */
-    REQUIRE_RESTART,
-    /**
-     * Reload has been scheduled, waiting next call to affect
-     */
-    SCHEDULED,
-    /**
-     * Oof, reloading exploded, wtf
-     */
-    EXCEPTION,
-
-}
+data class ResultReport(
+    val finalResult: CheckResult,
+    val results: Map<EnvCheckEntry, ResultContainer>
+)
