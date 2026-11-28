@@ -19,7 +19,8 @@
 
 package org.maxgamer.quickshop.integration.worldguard;
 
-import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.extension.platform.Capability;
 import com.sk89q.worldguard.LocalPlayer;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
@@ -134,16 +135,33 @@ public class WorldGuardIntegration extends AbstractQSIntegratedPlugin {
         return "WorldGuard";
     }
 
+    private com.sk89q.worldedit.world.World worldEditWorld(Player player, LocalPlayer actor, World world) {
+        if (world == null) {
+            return null;
+        }
+        if (world.equals(player.getWorld())) {
+            return actor.getWorld();
+        }
+        return WorldEdit.getInstance().getPlatformManager().queryCapability(Capability.WORLD_EDITING)
+                .getWorlds().stream().filter(candidate -> candidate.getName().equals(world.getName()))
+                .findFirst().orElse(null);
+    }
+
     @Override
     public boolean canCreateShopHere(@NotNull Player player, @NotNull Location location) {
         checkIfLoaded();
         LocalPlayer localPlayer = WorldGuardPlugin.inst().wrapPlayer(player);
-        com.sk89q.worldedit.util.Location wgLoc = BukkitAdapter.adapt(location);
+        com.sk89q.worldedit.world.World editWorld = worldEditWorld(player, localPlayer, location.getWorld());
+        if (editWorld == null) {
+            return false;
+        }
+        com.sk89q.worldedit.util.Location wgLoc = new com.sk89q.worldedit.util.Location(editWorld,
+                location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch());
         boolean canBypass =
                 WorldGuard.getInstance()
                         .getPlatform()
                         .getSessionManager()
-                        .hasBypass(localPlayer, BukkitAdapter.adapt(location.getWorld()));
+                        .hasBypass(localPlayer, editWorld);
         if (canBypass) {
             Util.debugLog(
                     "Player "
@@ -160,7 +178,7 @@ public class WorldGuardIntegration extends AbstractQSIntegratedPlugin {
                 return !checkWhitelist(location);
             } else {
                 //So check it manually
-                RegionManager worldManger = WorldGuard.getInstance().getPlatform().getRegionContainer().get(BukkitAdapter.adapt(location.getWorld()));
+                RegionManager worldManger = WorldGuard.getInstance().getPlatform().getRegionContainer().get(editWorld);
                 if (worldManger != null && !worldManger.hasRegion("__global__")) {
                     //If not have, just check whitelist
                     return !checkWhitelist(location);
@@ -211,12 +229,17 @@ public class WorldGuardIntegration extends AbstractQSIntegratedPlugin {
     public boolean canTradeShopHere(@NotNull Player player, @NotNull Location location) {
         checkIfLoaded();
         LocalPlayer localPlayer = WorldGuardPlugin.inst().wrapPlayer(player);
-        com.sk89q.worldedit.util.Location wgLoc = BukkitAdapter.adapt(location);
+        com.sk89q.worldedit.world.World editWorld = worldEditWorld(player, localPlayer, location.getWorld());
+        if (editWorld == null) {
+            return false;
+        }
+        com.sk89q.worldedit.util.Location wgLoc = new com.sk89q.worldedit.util.Location(editWorld,
+                location.getX(), location.getY(), location.getZ(), location.getYaw(), location.getPitch());
         boolean canBypass =
                 WorldGuard.getInstance()
                         .getPlatform()
                         .getSessionManager()
-                        .hasBypass(localPlayer, BukkitAdapter.adapt(location.getWorld()));
+                        .hasBypass(localPlayer, editWorld);
         if (canBypass) {
             Util.debugLog(
                     "Player "
@@ -233,7 +256,7 @@ public class WorldGuardIntegration extends AbstractQSIntegratedPlugin {
                 return !checkWhitelist(location);
             } else {
                 //So check it manually
-                RegionManager worldManger = WorldGuard.getInstance().getPlatform().getRegionContainer().get(BukkitAdapter.adapt(location.getWorld()));
+                RegionManager worldManger = WorldGuard.getInstance().getPlatform().getRegionContainer().get(editWorld);
                 if (worldManger != null && !worldManger.hasRegion("__global__")) {
                     //If not have, just check whitelist
                     return !checkWhitelist(location);

@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop;
 
-import com.sk89q.worldedit.bukkit.WorldEditPlugin;
 import de.leonhard.storage.LightningBuilder;
 import de.leonhard.storage.Yaml;
 import de.leonhard.storage.internal.settings.ConfigSettings;
@@ -415,7 +414,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
             this.worldEditPlugin = Bukkit.getPluginManager().getPlugin("WorldEdit");
             if (this.worldEditPlugin != null && worldEditPlugin.isEnabled()) {
                 if (Util.verifyClassLoader(worldEditPlugin) && Util.loadClassAndCheckName(worldEditPlugin, "com.sk89q.worldedit.bukkit.WorldEditPlugin")) {
-                    this.worldEditAdapter = new WorldEditAdapter(this, (WorldEditPlugin) this.worldEditPlugin);
+                    this.worldEditAdapter = new WorldEditAdapter(this);
                     this.worldEditAdapter.register();
                     getLogger().info("Successfully loaded WorldEdit support!");
                 } else {

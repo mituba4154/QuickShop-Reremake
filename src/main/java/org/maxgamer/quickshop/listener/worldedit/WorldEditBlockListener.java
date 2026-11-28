@@ -20,7 +20,6 @@
 package org.maxgamer.quickshop.listener.worldedit;
 
 import com.sk89q.worldedit.WorldEditException;
-import com.sk89q.worldedit.bukkit.BukkitWorld;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extent.AbstractDelegateExtent;
 import com.sk89q.worldedit.extent.Extent;
@@ -28,6 +27,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.block.BlockState;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.Shop;
@@ -54,26 +54,31 @@ public class WorldEditBlockListener extends AbstractDelegateExtent {
 
     @Override
     public <T extends BlockStateHolder<T>> boolean setBlock(final BlockVector3 position, final T block) throws WorldEditException {
-        if (!(this.world instanceof BukkitWorld)) {
+        org.bukkit.World bukkitWorld = Bukkit.getWorld(world.getName());
+        if (bukkitWorld == null) {
             return super.setBlock(position, block);
         }
-        org.bukkit.World world = ((BukkitWorld) this.world).getWorld();
-        BlockState oldBlock = extent.getBlock(position);
-        BlockState newBlock = block.toImmutableState();
-
-        Location location = new Location(world, position.getBlockX(), position.getBlockY(), position.getBlockZ());
-
-        if (extent.setBlock(position, block)) {
-            // Block Changed
-            if (oldBlock.getBlockType().getMaterial().hasContainer() && !newBlock.getBlockType().getMaterial().hasContainer()) {
-                Shop shop = plugin.getShopManager().getShop(location, true); // Because WorldEdit can only remove half of shop, so we can keep another half as shop if it is doublechest shop.
-                if (shop != null) {
-                    plugin.getLogger().info("Removing shop at " + location + " because removed by WorldEdit.");
-                    plugin.logEvent(new ShopRemoveLog(actor.getUniqueId() != null ? actor.getUniqueId() : Util.getNilUniqueId(), "WorldEdit", shop.saveToInfoStorage()));
-                    Util.mainThreadRun(shop::delete);
-                }
-            }
+        BlockState previous = extent.getBlock(position);
+        boolean changed = super.setBlock(position, block);
+        if (!changed || !previous.getBlockType().getMaterial().hasContainer()
+                || block.getBlockType().getMaterial().hasContainer()) {
+            return changed;
         }
-        return super.setBlock(position, block);
+
+        Location location = new Location(bukkitWorld, position.getBlockX(), position.getBlockY(), position.getBlockZ());
+        Shop shop = plugin.getShopManager().getShop(location, true);
+        if (shop != null) {
+            Bukkit.getRegionScheduler().run(plugin, location, task -> {
+                if (shop.isDeleted() || plugin.getShopManager().getShop(location, true) != shop
+                        || Util.canBeShop(location.getBlock())) {
+                    return;
+                }
+                plugin.getLogger().info("Removing shop at " + location + " because its container was removed by WorldEdit.");
+                plugin.logEvent(new ShopRemoveLog(actor.getUniqueId() != null ? actor.getUniqueId() : Util.getNilUniqueId(),
+                        "WorldEdit", shop.saveToInfoStorage()));
+                shop.delete();
+            });
+        }
+        return true;
     }
 }
