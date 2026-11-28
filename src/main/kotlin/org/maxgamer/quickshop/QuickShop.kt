@@ -771,6 +771,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             return
         }
         logger.info("NegiLib inventory UI is ready.")
+        economyDispatcher.start()
         val enableTimer = Timer(true)
         integrationManager.callIntegrationsLoad(IntegrateStage.onEnableBegin)
 

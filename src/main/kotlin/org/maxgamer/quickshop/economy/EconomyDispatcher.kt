@@ -43,6 +43,8 @@ import java.util.logging.Level
  * Paper のメインスレッドから投入された場合はその場でキューを処理する。取引が従来どおり同じティックで完結し、
  * Paper での体感が変わらない。Folia ではリージョンスレッドから投入されるため、常に次のグローバルティックで処理する。
  *
+ * EconomyCommitEvent など、決済の中で発火するイベントはキューのスレッドで発火する。
+ *
  * 公開 API の同期メソッド（EconomyTransaction#commit など）はキューを経由せず呼び出し元のスレッドで実行される。
  * キュー外からの呼び出しとプロバイダーのスレッド安全性は、その呼び出し元の責任とする。
  */
@@ -75,8 +77,13 @@ class EconomyDispatcher(private val plugin: Plugin) {
 
     fun <T> submit(description: String, task: () -> T): CompletableFuture<T> = submit(description, Supplier(task))
 
+    /** 有効化時に呼ぶ（同じインスタンスが再び有効化された場合に受け付けを再開する） */
+    fun start() {
+        stopped = false
+    }
+
     /**
-     * 停止する。実行前のジョブは実行せずにキャンセルし、その一覧の件数を返す。
+     * 停止する。実行前のジョブは実行せずにキャンセルし、その件数を返す。
      * 実行中のジョブ（Folia でグローバルスレッドが動いている場合）はそのまま終わらせる。
      */
     fun stop(): Int {
