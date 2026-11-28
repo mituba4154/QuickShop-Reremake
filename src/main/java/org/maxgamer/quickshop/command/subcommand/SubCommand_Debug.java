@@ -24,10 +24,12 @@ import org.bukkit.ChatColor;
 import org.bukkit.block.Block;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.util.BlockIterator;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
@@ -47,6 +49,12 @@ import java.util.logging.Level;
 @AllArgsConstructor
 public class SubCommand_Debug implements CommandHandler<CommandSender> {
 
+    private static final List<String> EVENT_PACKAGES = Arrays.asList(
+            "org.bukkit.event.",
+            "io.papermc.paper.event.",
+            "com.destroystokyo.paper.event.",
+            "org.maxgamer.quickshop.api.event."
+    );
     private final QuickShop plugin;
     private final List<String> tabCompleteList = Collections.unmodifiableList(
             Arrays.asList("debug", "dev", "devmode", "handlerlist", "jvm", "signs")
@@ -93,6 +101,10 @@ public class SubCommand_Debug implements CommandHandler<CommandSender> {
                         ChatColor.GOLD + "Sys Pro: " + ChatColor.AQUA + Util.list2String(sysData));
                 break;
             case "signs":
+                if (!(sender instanceof LivingEntity)) {
+                    plugin.text().of(sender, "command-type-mismatch", "Player").send();
+                    return;
+                }
                 final BlockIterator bIt = new BlockIterator((LivingEntity) sender, 10);
                 if (!bIt.hasNext()) {
                     plugin.text().of(sender, "not-looking-at-shop").send();
@@ -140,11 +152,14 @@ public class SubCommand_Debug implements CommandHandler<CommandSender> {
     }
 
     public void printHandlerList(@NotNull CommandSender sender, String event) {
+        final Class<?> clazz = findEventClass(event);
+        if (clazz == null) {
+            MsgUtil.sendDirectMessage(sender, "ERR The class is not a known event class: " + event);
+            return;
+        }
         try {
-            final Class<?> clazz = Class.forName(event);
             final Method method = clazz.getMethod("getHandlerList");
-            final Object[] obj = new Object[0];
-            final HandlerList list = (HandlerList) method.invoke(null, obj);
+            final HandlerList list = (HandlerList) method.invoke(null);
 
             for (RegisteredListener listener1 : list.getRegisteredListeners()) {
                 MsgUtil.sendDirectMessage(sender,
@@ -156,8 +171,31 @@ public class SubCommand_Debug implements CommandHandler<CommandSender> {
                                 + listener1.getListener().getClass().getCanonicalName());
             }
         } catch (Exception th) {
-            MsgUtil.sendDirectMessage(sender, "ERR " + th.getMessage());
+            MsgUtil.sendDirectMessage(sender, "ERR Failed to get the HandlerList, check the console for details.");
             plugin.getLogger().log(Level.WARNING, "An error has occurred while getting the HandlerList", th);
+        }
+    }
+
+    /**
+     * 既知のイベントパッケージにある Event のサブクラスだけを、静的初期化を走らせずに解決する。
+     */
+    @Nullable
+    private Class<?> findEventClass(@NotNull String name) {
+        boolean known = false;
+        for (String eventPackage : EVENT_PACKAGES) {
+            if (name.startsWith(eventPackage)) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            return null;
+        }
+        try {
+            final Class<?> clazz = Class.forName(name, false, plugin.getClass().getClassLoader());
+            return Event.class.isAssignableFrom(clazz) ? clazz : null;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return null;
         }
     }
 

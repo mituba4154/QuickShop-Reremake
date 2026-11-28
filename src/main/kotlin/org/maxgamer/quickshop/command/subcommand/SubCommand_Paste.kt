@@ -30,16 +30,26 @@ import java.util.logging.Level
 
 class SubCommand_Paste(private val plugin: QuickShop) : CommandHandler<CommandSender> {
     override fun onCommand(sender: CommandSender, commandLabel: String, cmdArg: Array<String>) {
-        plugin.server.asyncScheduler.runNow(plugin) {
-            try {
-                val report = Paste(plugin).genNewPaste()
-                val directory = Files.createDirectories(plugin.dataFolder.toPath().resolve("paste"))
-                val file = directory.resolve("paste-${UUID.randomUUID()}.txt")
-                Files.writeString(file, report, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-                sender.sendMessage("The diagnostic report was saved to ${file.toAbsolutePath()}")
+        // レポートはサーバー全体の状態（ワールド・プラグイン・オンラインプレイヤー）を読むのでグローバルリージョンで生成し、
+        // ファイル書き込みだけを非同期で行う
+        plugin.server.globalRegionScheduler.execute(plugin) {
+            val report = try {
+                Paste(plugin).genNewPaste()
             } catch (failure: Exception) {
-                plugin.logger.log(Level.WARNING, "Failed to save the diagnostic report", failure)
+                plugin.logger.log(Level.WARNING, "Failed to generate the diagnostic report", failure)
                 sender.sendMessage("Failed to save the diagnostic report. See the server log.")
+                return@execute
+            }
+            plugin.server.asyncScheduler.runNow(plugin) {
+                try {
+                    val directory = Files.createDirectories(plugin.dataFolder.toPath().resolve("paste"))
+                    val file = directory.resolve("paste-${UUID.randomUUID()}.txt")
+                    Files.writeString(file, report, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+                    sender.sendMessage("The diagnostic report was saved to ${file.toAbsolutePath()}")
+                } catch (failure: Exception) {
+                    plugin.logger.log(Level.WARNING, "Failed to save the diagnostic report", failure)
+                    sender.sendMessage("Failed to save the diagnostic report. See the server log.")
+                }
             }
         }
     }

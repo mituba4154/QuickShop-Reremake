@@ -30,6 +30,7 @@ import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.util.PlayerFinder;
 import org.maxgamer.quickshop.util.Util;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -56,7 +57,15 @@ public class SubCommand_TaxAccount implements CommandHandler<Player> {
                     return;
                 }
                 if (Util.isUUID(cmdArg[0])) {
-                    shop.setTaxAccount(UUID.fromString(cmdArg[0]));
+                    // Util.isUUID は形式判定が緩いので、変換失敗は不明なプレイヤーとして扱う
+                    final UUID uuid;
+                    try {
+                        uuid = UUID.fromString(cmdArg[0]);
+                    } catch (IllegalArgumentException e) {
+                        plugin.text().of(sender, "unknown-player").send();
+                        return;
+                    }
+                    shop.setTaxAccount(uuid);
                 } else {
                     UUID uuid = PlayerFinder.findUUIDByName(cmdArg[0], false, plugin.isIncludeOfflinePlayer());
                     if (uuid == null) {
@@ -76,7 +85,8 @@ public class SubCommand_TaxAccount implements CommandHandler<Player> {
     @Override
     public List<String> onTabComplete(
             @NotNull Player sender, @NotNull String commandLabel, @NotNull String[] cmdArg) {
-        return null;
+        // 以前は null を返して Bukkit 既定のプレイヤー名補完に委ねていたため、同等の候補を明示的に返す
+        return cmdArg.length <= 1 ? Util.getPlayerList() : Collections.emptyList();
     }
 
 }

@@ -28,6 +28,8 @@ import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 
+import java.util.Locale;
+
 @AllArgsConstructor
 public class SubCommand_About implements CommandHandler<CommandSender> {
     private final QuickShop plugin;
@@ -43,7 +45,7 @@ public class SubCommand_About implements CommandHandler<CommandSender> {
                         + ">> "
                         + ChatColor.GREEN
                         + QuickShop.getVersion());
-        if (QuickShop.getInstance().getBuildInfo().getGitBranch().toUpperCase().contains("LTS")) {
+        if (QuickShop.getInstance().getBuildInfo().getGitBranch().toUpperCase(Locale.ROOT).contains("LTS")) {
             MsgUtil.sendDirectMessage(sender,
                     ChatColor.AQUA
                             + "Release "
@@ -51,7 +53,7 @@ public class SubCommand_About implements CommandHandler<CommandSender> {
                             + ">> "
                             + ChatColor.GREEN
                             + plugin.text().of(sender, "updatenotify.label.lts").forLocale());
-        } else if (QuickShop.getInstance().getBuildInfo().getGitBranch().toUpperCase().contains("RELEASE")) {
+        } else if (QuickShop.getInstance().getBuildInfo().getGitBranch().toUpperCase(Locale.ROOT).contains("RELEASE")) {
             MsgUtil.sendDirectMessage(sender,
                     ChatColor.AQUA
                             + "Release "

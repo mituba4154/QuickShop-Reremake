@@ -35,6 +35,7 @@ import org.maxgamer.quickshop.util.Util;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @AllArgsConstructor
@@ -124,7 +125,7 @@ public class SubCommand_Staff implements CommandHandler<Player> {
         if (cmdArg.length == 1) {
             return tabCompleteList;
         } else if (cmdArg.length == 2) {
-            String prefix = cmdArg[0].toLowerCase();
+            String prefix = cmdArg[0].toLowerCase(Locale.ROOT);
             if ("add".equals(prefix) || "del".equals(cmdArg[0])) {
                 return Util.getPlayerList();
             }

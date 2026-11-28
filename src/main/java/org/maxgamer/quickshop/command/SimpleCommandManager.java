@@ -49,6 +49,9 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
     private final Set<CommandContainer> cmds = Sets.newCopyOnWriteArraySet(); //Because we open to allow register, so this should be thread-safe
     private final QuickShop plugin;
     private final CommandContainer rootContainer;
+    // 組み込みコマンドはアドオンから黙って差し替えられないように保護する
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    private final Set<CommandContainer> builtInCmds = Sets.newCopyOnWriteArraySet();
 
     public SimpleCommandManager(QuickShop plugin) {
         this.plugin = plugin;
@@ -348,19 +351,25 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
                 .disabledSupplier(() -> !plugin.getConfig().getBoolean("purge.enabled"))
                 .executor(new SubCommand_Purge(plugin))
                 .build());
+        builtInCmds.addAll(cmds);
     }
 
     /**
      * This is a interface to allow addons to register the subcommand into quickshop command manager.
      *
      * @param container The command container to register
-     * @throws IllegalStateException Will throw the error if register conflict.
+     * @throws IllegalStateException Will throw the error if the prefix conflicts with a registered built-in command.
      */
     @Override
-    public void registerCmd(@NotNull CommandContainer container) {
+    public synchronized void registerCmd(@NotNull CommandContainer container) {
         if (cmds.contains(container)) {
             Util.debugLog("Dupe subcommand registering: " + container);
             return;
+        }
+        for (CommandContainer registered : cmds) {
+            if (registered.getPrefix().equalsIgnoreCase(container.getPrefix()) && builtInCmds.contains(registered)) {
+                throw new IllegalStateException("The subcommand prefix " + container.getPrefix() + " is already registered by QuickShop. Unregister it first to replace it.");
+            }
         }
         container.bakeExecutorType();
         cmds.removeIf(commandContainer -> commandContainer.getPrefix().equalsIgnoreCase(container.getPrefix()));
@@ -373,8 +382,9 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
      * @param container The command container to unregister
      */
     @Override
-    public void unregisterCmd(@NotNull CommandContainer container) {
+    public synchronized void unregisterCmd(@NotNull CommandContainer container) {
         cmds.remove(container);
+        builtInCmds.remove(container);
     }
 
     /**
@@ -526,7 +536,7 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
 
             String firstArg = cmdArg.length > 0 ? cmdArg[0] : "";
             for (CommandContainer container : cmds) {
-                if (!container.getPrefix().startsWith(firstArg)) {
+                if (!container.getPrefix().regionMatches(true, 0, firstArg, 0, firstArg.length())) {
                     continue;
                 }
 
@@ -548,7 +558,7 @@ public class SimpleCommandManager implements CommandManager, TabCompleter, Comma
             String[] passThroughArgs = new String[cmdArg.length - 1];
             System.arraycopy(cmdArg, 1, passThroughArgs, 0, passThroughArgs.length);
             for (CommandContainer container : cmds) {
-                if (!container.getPrefix().toLowerCase().startsWith(cmdArg[0])) {
+                if (!container.getPrefix().regionMatches(true, 0, cmdArg[0], 0, cmdArg[0].length())) {
                     continue;
                 }
                 if (!isAdapt(container, sender)) {

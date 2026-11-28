@@ -20,7 +20,9 @@
 package org.maxgamer.quickshop.command.subcommand;
 
 import lombok.AllArgsConstructor;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.NotNull;
@@ -30,6 +32,8 @@ import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.logging.container.ShopRemoveLog;
+
+import java.util.logging.Level;
 
 @AllArgsConstructor
 public class SubCommand_CleanGhost implements CommandHandler<CommandSender> {
@@ -56,58 +60,63 @@ public class SubCommand_CleanGhost implements CommandHandler<CommandSender> {
                 ChatColor.GREEN
                         + "Starting to check for ghost shops (missing container blocks). All non-existing shops will be removed...");
 
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+        // 走査と待機は非同期で行い、ブロックやショップ削除はそのショップを所有するスレッドで行う
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
             MsgUtil.sendDirectMessage(sender, ChatColor.GREEN + "Starting async thread, please wait...");
             Util.backupDatabase(); // Already warn the user, don't care about backup result.
             for (Shop shop : plugin.getShopManager().getAllShops()) {
+                if (shop == null) {
+                    continue; // WTF
+                }
                 MsgUtil.sendDirectMessage(sender,
                         ChatColor.GRAY
                                 + "Checking the shop "
                                 + shop
                                 + " metadata and location block state...");
-                if (shop == null) {
-                    continue; // WTF
-                }
+                final Location location = shop.getLocation();
                 if (shop.getItem().getType() == Material.AIR) {
                     MsgUtil.sendDirectMessage(sender,
                             ChatColor.YELLOW + "Deleting shop " + shop + " because of corrupted item data.");
                     plugin.logEvent(new ShopRemoveLog(Util.getSenderUniqueId(sender), "/qs cleanghost command", shop.saveToInfoStorage()));
-                    Util.mainThreadRun(shop::delete);
+                    deleteOnOwningThread(shop, location);
                     continue;
                 }
-                if (!shop.getLocation().isWorldLoaded()) {
+                if (!location.isWorldLoaded()) {
                     MsgUtil.sendDirectMessage(sender,
                             ChatColor.YELLOW + "Deleting shop " + shop + " because the its world is not loaded.");
-                    Util.mainThreadRun(shop::delete);
                     plugin.logEvent(new ShopRemoveLog(Util.getSenderUniqueId(sender), "/qs cleanghost command", shop.saveToInfoStorage()));
+                    deleteOnOwningThread(shop, location);
                     continue;
                 }
                 //noinspection ConstantConditions
                 if (shop.getOwner() == null) {
                     MsgUtil.sendDirectMessage(sender,
                             ChatColor.YELLOW + "Deleting shop " + shop + " because of corrupted owner data.");
-                    Util.mainThreadRun(shop::delete);
                     plugin.logEvent(new ShopRemoveLog(Util.getSenderUniqueId(sender), "/qs cleanghost command", shop.saveToInfoStorage()));
+                    deleteOnOwningThread(shop, location);
                     continue;
                 }
                 // Shop exist check
-                Util.mainThreadRun(() -> {
-                    Util.debugLog(
-                            "Posted to main server thread to continue accessing Bukkit API for shop "
-                                    + shop);
-                    if (!Util.canBeShop(shop.getLocation().getBlock())) {
-                        MsgUtil.sendDirectMessage(sender,
-                                ChatColor.YELLOW
-                                        + "Deleting shop "
-                                        + shop
-                                        + " because it is no longer on the target location or it is not allowed to create shops in this location.");
-                        shop.delete();
-                    }
-                }); // Post to server main thread to check.
                 try {
-                    Thread.sleep(20); // Have a rest, don't blow up the main server thread.
+                    Bukkit.getRegionScheduler().execute(plugin, location, () -> {
+                        Util.debugLog("Posted to the owning region thread to continue accessing Bukkit API for shop " + shop);
+                        if (!shop.isDeleted() && !Util.canBeShop(location.getBlock())) {
+                            MsgUtil.sendDirectMessage(sender,
+                                    ChatColor.YELLOW
+                                            + "Deleting shop "
+                                            + shop
+                                            + " because it is no longer on the target location or it is not allowed to create shops in this location.");
+                            shop.delete();
+                        }
+                    });
+                } catch (RuntimeException e) {
+                    plugin.getLogger().log(Level.WARNING, "Failed to schedule the ghost shop check for " + shop, e);
+                }
+                try {
+                    Thread.sleep(20); // Have a rest, don't blow up the server threads.
                 } catch (InterruptedException e) {
-                    Thread.interrupted();
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
             MsgUtil.sendDirectMessage(sender, ChatColor.GREEN + "All shops have been checked!");
@@ -115,4 +124,27 @@ public class SubCommand_CleanGhost implements CommandHandler<CommandSender> {
     }
 
 
+    /**
+     * ワールドが読み込まれていればそのリージョン、無ければグローバルリージョンでショップを削除する。
+     */
+    private void deleteOnOwningThread(@NotNull Shop shop, @NotNull Location location) {
+        final Runnable deletion = () -> {
+            try {
+                if (!shop.isDeleted()) {
+                    shop.delete();
+                }
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(Level.WARNING, "Failed to delete the ghost shop " + shop, e);
+            }
+        };
+        try {
+            if (location.isWorldLoaded()) {
+                Bukkit.getRegionScheduler().execute(plugin, location, deletion);
+            } else {
+                Bukkit.getGlobalRegionScheduler().execute(plugin, deletion);
+            }
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.WARNING, "Failed to schedule the deletion of the ghost shop " + shop, e);
+        }
+    }
 }

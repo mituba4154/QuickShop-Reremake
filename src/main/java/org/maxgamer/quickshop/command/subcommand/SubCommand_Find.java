@@ -20,7 +20,9 @@
 package org.maxgamer.quickshop.command.subcommand;
 
 import lombok.AllArgsConstructor;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.util.Vector;
@@ -28,6 +30,8 @@ import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Shop;
+import org.maxgamer.quickshop.api.shop.ShopChunk;
+import org.maxgamer.quickshop.api.chat.ComponentPackage;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 
@@ -58,7 +62,7 @@ public class SubCommand_Find implements CommandHandler<Player> {
         }
 
 
-        final String lookFor = sb.toString().toLowerCase();
+        final String lookFor = sb.toString().toLowerCase(Locale.ROOT);
         final double maxDistance = plugin.getConfig().getInt("shop.finding.distance");
         final boolean usingOldLogic = plugin.getConfig().getBoolean("shop.finding.oldLogic");
         final int shopLimit = usingOldLogic ? 1 : plugin.getConfig().getInt("shop.finding.limit");
@@ -68,39 +72,35 @@ public class SubCommand_Find implements CommandHandler<Player> {
         //Rewrite by Ghost_chu - Use vector to replace old chunks finding.
 
         Map<Shop, Double> aroundShops = new HashMap<>();
+        final double maxDistanceSquared = maxDistance * maxDistance;
 
-        //Choose finding source
-        Collection<Shop> scanPool;
-        if (allShops) {
-            scanPool = plugin.getShopManager().getAllShops();
-        } else {
-            scanPool = plugin.getShopManager().getLoadedShops();
-        }
         //Calc distance between player and shop
-        for (Shop shop : scanPool) {
+        for (Shop shop : collectScanPool(loc, maxDistance, allShops)) {
+            if (shopLimit >= 0 && aroundShops.size() >= shopLimit) {
+                break;
+            }
             if (!Objects.equals(shop.getLocation().getWorld(), loc.getWorld())) {
                 continue;
             }
-            if (aroundShops.size() == shopLimit) {
-                break;
-            }
             Vector shopVector = shop.getLocation().toVector();
-            double distance = shopVector.distance(playerVector);
+            double distanceSquared = shopVector.distanceSquared(playerVector);
             //Check distance
-            if (distance <= maxDistance) {
-                // Collect valid shop that trading items we want
-                if (!Util.getItemStackName(shop.getItem()).toLowerCase().contains(lookFor)
-                        && !shop.getItem().getType().name().toLowerCase().contains(lookFor)
-                        && !Util.isBookEnchantmentsMatched(shop.getItem(), lookFor)) {
+            if (maxDistance < 0 || distanceSquared > maxDistanceSquared) {
+                continue;
+            }
+            // Collect valid shop that trading items we want
+            if (!shop.getItem().getType().name().toLowerCase(Locale.ROOT).contains(lookFor)
+                    && !Util.getItemStackName(shop.getItem()).toLowerCase(Locale.ROOT).contains(lookFor)
+                    && !Util.isBookEnchantmentsMatched(shop.getItem(), lookFor)) {
+                continue;
+            }
+            // 在庫を数えるとコンテナへアクセスするため、チャンク読込済みかつ所有スレッドのショップに限る
+            if (excludeOutOfStock && canInspect(shop)) {
+                if ((shop.isSelling() && shop.getRemainingStock() == 0) || (shop.isBuying() && shop.getRemainingSpace() == 0)) {
                     continue;
                 }
-                if (excludeOutOfStock) {
-                    if ((shop.isSelling() && shop.getRemainingStock() == 0) || (shop.isBuying() && shop.getRemainingSpace() == 0)) {
-                        continue;
-                    }
-                }
-                aroundShops.put(shop, distance);
             }
+            aroundShops.put(shop, Math.sqrt(distanceSquared));
         }
         //Check if no shops found
         if (aroundShops.isEmpty()) {
@@ -125,10 +125,11 @@ public class SubCommand_Find implements CommandHandler<Player> {
             for (Map.Entry<Shop, Double> shopDoubleEntry : sortedShops) {
                 Shop shop = shopDoubleEntry.getKey();
                 Location location = shop.getLocation();
+                String[] info = describe(shop, sender.getLocale());
                 //  "nearby-shop-entry": "&a- Info:{0} &aPrice:&b{1} &ax:&b{2} &ay:&b{3} &az:&b{4} &adistance: &b{5} &ablock(s)"
                 stringBuilder.append(plugin.text().of(sender, "nearby-shop-entry",
-                        toLegacyText(shop.getSignText(sender.getLocale()).get(1).getComponents()),
-                        toLegacyText(shop.getSignText(sender.getLocale()).get(3).getComponents()),
+                        info[0],
+                        info[1],
                         String.valueOf(location.getBlockX()),
                         String.valueOf(location.getBlockY()),
                         String.valueOf(location.getBlockZ()),
@@ -137,5 +138,85 @@ public class SubCommand_Find implements CommandHandler<Player> {
             }
             MsgUtil.sendDirectMessage(sender, stringBuilder.toString());
         }
+    }
+
+    /**
+     * 検索対象のショップを集める。全ショップ対象のときも、検索半径に掛かるチャンクだけを参照する。
+     */
+    @NotNull
+    private Collection<Shop> collectScanPool(@NotNull Location center, double maxDistance, boolean allShops) {
+        if (!allShops) {
+            return plugin.getShopManager().getLoadedShops();
+        }
+        final World world = center.getWorld();
+        if (world == null || maxDistance < 0) {
+            return Collections.emptyList();
+        }
+        final Map<ShopChunk, Map<Location, Shop>> inWorld = plugin.getShopManager().getShops(world.getName());
+        if (inWorld == null || inWorld.isEmpty()) {
+            return Collections.emptyList();
+        }
+        final int minChunkX = (int) Math.floor((center.getX() - maxDistance) / 16.0);
+        final int maxChunkX = (int) Math.floor((center.getX() + maxDistance) / 16.0);
+        final int minChunkZ = (int) Math.floor((center.getZ() - maxDistance) / 16.0);
+        final int maxChunkZ = (int) Math.floor((center.getZ() + maxDistance) / 16.0);
+        final List<Shop> pool = new ArrayList<>();
+        final long chunkCount = ((long) maxChunkX - minChunkX + 1) * ((long) maxChunkZ - minChunkZ + 1);
+        if (chunkCount > inWorld.size()) {
+            // 半径が広すぎる場合は、ショップのあるチャンクだけを範囲判定する
+            for (Map.Entry<ShopChunk, Map<Location, Shop>> entry : inWorld.entrySet()) {
+                final ShopChunk chunk = entry.getKey();
+                if (chunk.getX() >= minChunkX && chunk.getX() <= maxChunkX && chunk.getZ() >= minChunkZ && chunk.getZ() <= maxChunkZ) {
+                    pool.addAll(entry.getValue().values());
+                }
+            }
+            return pool;
+        }
+        for (int x = minChunkX; x <= maxChunkX; x++) {
+            for (int z = minChunkZ; z <= maxChunkZ; z++) {
+                final Map<Location, Shop> inChunk = plugin.getShopManager().getShops(world.getName(), x, z);
+                if (inChunk != null) {
+                    pool.addAll(inChunk.values());
+                }
+            }
+        }
+        return pool;
+    }
+
+    private boolean canInspect(@NotNull Shop shop) {
+        return shop.isLoaded() && Bukkit.isOwnedByCurrentRegion(shop.getLocation());
+    }
+
+    /**
+     * 一覧に表示する取引種別と価格の文字列を作る。看板テキストの行数に依存せず、
+     * コンテナへ触れられないショップは在庫数を伏せて表示する。
+     */
+    @NotNull
+    private String[] describe(@NotNull Shop shop, @NotNull String locale) {
+        if (canInspect(shop)) {
+            try {
+                final List<ComponentPackage> lines = shop.getSignText(locale);
+                if (lines != null && lines.size() > 3) {
+                    return new String[]{toLegacyText(lines.get(1).getComponents()), toLegacyText(lines.get(3).getComponents())};
+                }
+            } catch (UnsupportedOperationException ignored) {
+                // 看板テキストを提供しない実装は下の簡易表示を使う
+            }
+        }
+        final String tradingKey;
+        if (shop.isBuying()) {
+            tradingKey = shop.isStackingShop() ? "signs.stack-buying" : "signs.buying";
+        } else {
+            tradingKey = shop.isStackingShop() ? "signs.stack-selling" : "signs.selling";
+        }
+        final String trading = plugin.text().of(tradingKey, "?").forLocale(locale);
+        final String price;
+        if (shop.isStackingShop()) {
+            price = plugin.text().of("signs.stack-price", plugin.getShopManager().format(shop.getPrice(), shop),
+                    Integer.toString(shop.getItem().getAmount()), Util.getItemStackName(shop.getItem())).forLocale(locale);
+        } else {
+            price = plugin.text().of("signs.price", plugin.getShopManager().format(shop.getPrice(), shop)).forLocale(locale);
+        }
+        return new String[]{trading, price};
     }
 }
