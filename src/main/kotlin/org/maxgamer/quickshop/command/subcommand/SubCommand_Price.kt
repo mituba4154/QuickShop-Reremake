@@ -118,6 +118,12 @@ class SubCommand_Price(private val plugin: QuickShop) : CommandHandler<Player> {
                     refundFee(transaction, location)
                     return@atLocation
                 }
+                // 徴収の間に所有者・スタッフの変更があれば、変更する権限を確かめ直す
+                if (!shop.moderator.isModerator(payer) && !QuickShop.getPermissionManager().hasPermission(sender, "quickshop.other.price")) {
+                    plugin.sendText(sender, "not-managed-shop")
+                    refundFee(transaction, location)
+                    return@atLocation
+                }
                 applyPrice(sender, shop, price, economy, world)
             }, {
                 plugin.sendText(sender, "not-looking-at-shop")

@@ -100,8 +100,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     /** 段階的な取引の進行役（ショップ単位・プレイヤー単位の排他、ジャーナル、受け取り待ちを含む） */
     val tradeCoordinator = TradeCoordinator(plugin, this)
 
-    // 作成費の徴収結果を待っているショップの位置（ブロック座標）
-    private val pendingCreations: MutableSet<Location> = ConcurrentHashMap.newKeySet()
+    // 作成費の徴収結果を待っているショップの位置（ブロック座標）と作成者
+    private val pendingCreations: MutableMap<Location, UUID> = ConcurrentHashMap()
     private val shopRuntimeUUIDCaching: Cache<UUID, Shop> = CacheBuilder.newBuilder()
         .expireAfterAccess(10, TimeUnit.MINUTES)
         .maximumSize(50)
@@ -165,7 +165,9 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         Util.ensureThread(false)
         if (plugin.isLimit) {
             val playerShops = getPlayerAllShops(p.uniqueId)
-            val owned = if (useOldCanBuildAlgorithm) playerShops.size else playerShops.count { !it.isUnlimited }
+            // 作成費の徴収を待っている作成も数える（徴収の間に次のショップを作って上限を超えないように）
+            val owned = (if (useOldCanBuildAlgorithm) playerShops.size else playerShops.count { !it.isUnlimited }) +
+                pendingCreations.values.count { it == p.uniqueId }
             val max = plugin.getShopLimit(p)
             if (owned + 1 > max) {
                 plugin.text().of(p, "reached-maximum-can-create", owned.toString(), max.toString()).send()
@@ -620,7 +622,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             }
         }
         // 作成費の徴収を待っている作成も「既にある」ものとして扱う（同じ場所への二重作成を防ぐ）
-        if (getShop(location) != null || pendingCreations.contains(Util.getBlockLocation(location))) {
+        if (getShop(location) != null || pendingCreations.containsKey(Util.getBlockLocation(location))) {
             plugin.text().of(p, "shop-already-owned").send()
             return
         }
@@ -699,7 +701,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     private fun chargeCreationFee(p: Player, info: Info, shop: ContainerShop, economy: AbstractEconomy, createCost: Double) {
         val location = shop.location
         val key = Util.getBlockLocation(location)
-        if (!pendingCreations.add(key)) {
+        if (pendingCreations.putIfAbsent(key, p.uniqueId) != null) {
             plugin.text().of(p, "shop-already-owned").send()
             return
         }
