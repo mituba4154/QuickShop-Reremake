@@ -35,6 +35,7 @@ import org.maxgamer.quickshop.util.holder.QuickShopInstanceHolder;
 import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 public class SimpleCompatibilityManager extends QuickShopInstanceHolder implements CompatibilityManager, Listener {
@@ -45,7 +46,8 @@ public class SimpleCompatibilityManager extends QuickShopInstanceHolder implemen
         MODULE_MAP.put("Spartan", SpartanCompatibilityModule.class);
     }
 
-    private final Map<String, CompatibilityModule> registeredModules = new HashMap<>(5);
+    // 権限確認はリージョンスレッドからも呼ばれ、反復中に失敗モジュールを外すため並行 Map にする
+    private final Map<String, CompatibilityModule> registeredModules = new ConcurrentHashMap<>(5);
 
     public SimpleCompatibilityManager(QuickShop plugin) {
         super(plugin);
@@ -104,7 +106,7 @@ public class SimpleCompatibilityManager extends QuickShopInstanceHolder implemen
     }
 
     @Override
-    public void register(@NotNull CompatibilityModule module) {
+    public synchronized void register(@NotNull CompatibilityModule module) {
         if (!registeredModules.containsKey(module.getName())) {
             plugin.getLogger().info("Registering " + module.getName() + " Compatibility Module");
             module.register();

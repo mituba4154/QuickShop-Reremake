@@ -29,7 +29,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.*;
 import org.bukkit.map.MapView;
 import org.bukkit.plugin.Plugin;
-import org.bukkit.potion.PotionData;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
@@ -189,6 +188,8 @@ public class QuickShopItemMatcherImpl implements ItemMatcher, Reloadable {
         return ReloadResult.builder().status(ReloadStatus.SUCCESS).build();
     }
 
+    private static final boolean BASE_POTION_TYPE_AVAILABLE = Util.isMethodAvailable("org.bukkit.inventory.meta.PotionMeta", "getBasePotionType");
+
     private static class ItemMetaMatcher {
 
         private final List<Matcher> matcherList = new ArrayList<>();
@@ -307,19 +308,11 @@ public class QuickShopItemMatcherImpl implements ItemMatcher, Reloadable {
                         return false;
                     }
 
-                    PotionData data1 = potion1.getBasePotionData();
-                    PotionData data2 = potion2.getBasePotionData();
-
-                    if (!data1.equals(data2)) {
-                        return false;
+                    // 1.20.2+ は延長・強化も PotionType に含まれる。PotionData は旧 API で、新しい版では null になり得る
+                    if (BASE_POTION_TYPE_AVAILABLE) {
+                        return Objects.equals(potion1.getBasePotionType(), potion2.getBasePotionType());
                     }
-                    if (!data2.getType().equals(data1.getType())) {
-                        return false;
-                    }
-                    if (data1.isExtended() != data2.isExtended()) {
-                        return false;
-                    }
-                    return data1.isUpgraded() == data2.isUpgraded();
+                    return Objects.equals(potion1.getBasePotionData(), potion2.getBasePotionData());
                 }
                 return true;
             }));
