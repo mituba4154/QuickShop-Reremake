@@ -42,11 +42,13 @@ from [KaiKikuchi's QuickShop upstream repository](https://github.com/KaiKikuchi/
 - Enchantment display name i18n [Reremake]
 - A cool item preview [Reremake]
 - World/region protection plugins support [Reremake]
-- ProtocolLib based Virtual DisplayItem support [Reremake]
+- PacketEvents based virtual item displays on this fork
 - Powerful API [Reremake]
 - Optimized performance [Reremake]
 
 ## Downloads
+
+The links below are for the upstream project. This fork’s downloads will appear in its GitHub Releases. [Fork releases](https://github.com/mituba4154/QuickShop-Reremake/releases)
 
 | <a href="https://www.spigotmc.org/resources/62575/"><img src="/.github/icons/Spigot.png" width="100" height="90" /></a> | <a href="https://dev.bukkit.org/projects/quickshop-reremake"><img src="/.github/icons/Bukkit.png" width="100" height="100" /></a></a> | <a href="https://www.mcbbs.net/thread-1426607-1-1.html"><img src="/.github/icons/MCBBS.png" width="100" height="100" /></a> | <a href="https://ci.codemc.io/job/PotatoCraft-Studio/job/QuickShop-Reremake-SNAPSHOT/"><img src="/.github/icons/Jenkins.svg" width="85" height="100" /></a>
  | :---: | :---: | :---: | :---: |
@@ -54,10 +56,7 @@ from [KaiKikuchi's QuickShop upstream repository](https://github.com/KaiKikuchi/
 
 ## Contribute
 
-If you're a developer, you can contribute to the QuickShop code! Just make a fork and install the Lombok plugin,
-then make a pull request when you're done! Please try to
-follow [Google Java Style](https://google.github.io/styleguide/javaguide.html). Also do not increase the plugin version
-number. Thank you very much!
+Work for this fork belongs in [mituba4154/QuickShop-Reremake](https://github.com/mituba4154/QuickShop-Reremake). See [AGENTS.md](AGENTS.md) for the push and pull request rules. The remaining Java sources use Lombok.
 
 To compile the QuickShop and debug it by yourself, please follow these steps:
 
@@ -86,6 +85,26 @@ To compile the QuickShop and debug it by yourself, please follow these steps:
 ## Bstats
 
 [![BigImage](https://bstats.org/signatures/bukkit/QuickShop-Reremake.svg)](https://bstats.org/plugin/bukkit/QuickShop-Reremake/3320)
+
+## Fork development / このフォークの開発状況
+
+**English.** The badges above describe the original project. This fork targets Minecraft 1.20–26.3 and builds with Maven and JDK 25. Paper 26.3 is the startup verification target. Folia 26.3 has passed an isolated startup check with a temporary Folia manifest. Production Folia support and earlier Minecraft versions still need verification.
+
+- Build with `mvn -Dmaven.test.skip=true clean package`. The plugin is `target/QuickShop.jar`.
+- Place the JAR in the server's `plugins/` directory. The default economy configuration uses Vault and a Vault-compatible economy provider.
+- Install PacketEvents for virtual item displays. NegiLib Runtime is optional and provides inventory screens for creation, trades, and management on Java and Bedrock clients. QuickShop links to the public NegiLib API 1.22. Client-side operation still needs verification.
+- The Java-to-Kotlin migration is in progress. QuickShop uses public Paper and Adventure APIs for sign text and item hover text. The build no longer needs helper or NBTAPI.
+- Keep a copy of the existing QuickShop data directory before upgrading. The database and item formats are retained, with migration verification pending.
+- The original authors and contributors retain their attribution. See the [GPL license](LICENSE) and [upstream project](https://github.com/PotatoCraft-Studio/QuickShop-Reremake).
+
+**日本語。** 冒頭のバッジは上流プロジェクトの情報を示す。このフォークの対応目標は Minecraft 1.20〜26.3 で、ビルドと実行には JDK 25 を使う。Paper 26.3 で起動を確認した。Folia 26.3 では検証用の記述子を使って起動を確認した段階であり、正式対応と旧バージョンの検証は今後の作業となる。
+
+- Maven で `mvn -Dmaven.test.skip=true clean package` を実行する。生成物は `target/QuickShop.jar`。
+- JAR をサーバーの `plugins/` に置く。既定の経済設定では Vault と対応する経済プラグインを使う。
+- 仮想アイテム表示には PacketEvents を使う。NegiLib Runtime を導入すると、Java Edition と Bedrock Edition の両方に、ショップ作成・取引・管理のインベントリ画面を指定する。QuickShop は NegiLib API 1.22 を参照する。実クライアントでの操作は未検証。
+- Kotlin への移行は進行中。看板とアイテムのホバー表示には Paper・Adventure の公開 API を使う。helper と NBTAPI への依存は廃止した。
+- 既存環境から更新する場合、QuickShop のデータディレクトリを退避してから JAR を差し替える。保存形式は維持している。旧データを使った移行確認は未実施。
+- 上流開発者と貢献者への帰属を維持し、GPL の条件を継承する。 [ライセンス](LICENSE) [フォーク元](https://github.com/PotatoCraft-Studio/QuickShop-Reremake)
 
 ## License
 
