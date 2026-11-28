@@ -64,6 +64,10 @@ jobs:
                       # Paper's provided plugin loader names CraftBukkit for its API class-loading policy.
                       if artifact == "io.papermc.paper:paper-api" and entry == "org/bukkit/plugin/java/PluginClassLoader.class":
                           continue
+                      # Spartan は Modrinth のプラグイン本体を provided で参照するだけで同梱しない。
+                      # QuickShop が使う公開 API（me/vagdedes/spartan/api と system/Enums）以外の内部実装は対象外とする。
+                      if artifact == "maven.modrinth:spartan-anticheat" and not entry.startswith(("me/vagdedes/spartan/api/", "me/vagdedes/spartan/system/Enums")):
+                          continue
                       code = archive.read(entry)
                       if any(reference in code for reference in forbidden):
                           hits.append(f"{artifact}: {entry}")
