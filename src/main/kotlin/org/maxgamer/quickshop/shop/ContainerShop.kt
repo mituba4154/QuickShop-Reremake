@@ -998,6 +998,9 @@ open class ContainerShop : Shop {
             var inv: Inventory? = null
             val openInvPlugin = plugin.openInvPlugin
             if (state.type == Material.ENDER_CHEST && openInvPlugin != null) {
+                // Folia では所有者（別リージョンのプレイヤーやオフラインの読み込み）に触れられないため使わない。
+                // ショップは削除せず、在庫が取れないものとして扱う（QuickShop#load3rdParty の警告を参照）
+                if (Util.isFolia()) return null
                 try {
                     val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
                     val openInv = openInvPlugin as IOpenInv

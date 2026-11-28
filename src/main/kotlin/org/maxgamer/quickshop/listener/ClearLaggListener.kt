@@ -39,6 +39,15 @@ class ClearLaggListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         if (clearLag == null || !clearLag.isEnabled) {
             return
         }
+        if (Util.isFolia()) {
+            // ClearLag は Folia を公式にサポートしていない。EntityRemoveEvent は全ワールドのエンティティをまとめた
+            // 一覧で、どのリージョンのスレッドから発火するか保証されないため、一覧の各アイテムの ItemStack を読むと
+            // 所有していないリージョンのエンティティに触れてしまう。無理に動かさず、この保護だけを無効にする。
+            plugin.logger.warning("Disabled the ClearLag display protection on Folia: ClearLag does not officially support Folia, " +
+                "and its EntityRemoveEvent lists entities from every region, which QuickShop cannot inspect safely from the event thread. " +
+                "Display items removed by ClearLag will be respawned by the display check.")
+            return
+        }
         try {
             // ClearLag はコンパイル時依存に含めないため、イベントとメソッドはリフレクションで解決する
             val eventType = Class.forName("me.minebuilders.clearlag.events.EntityRemoveEvent", false,

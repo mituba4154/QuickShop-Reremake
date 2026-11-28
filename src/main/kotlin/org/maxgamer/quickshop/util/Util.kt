@@ -1276,6 +1276,25 @@ object Util {
     fun mergeArgs(args: Array<String>): String = args.joinToString(" ")
 
     /**
+     * Folia（リージョン化されたサーバー）上で動いているか。
+     * Folia だけが持つ `io.papermc.paper.threadedregions.RegionizedServer` の有無で判定する（Folia 公式の判定方法）。
+     */
+    private val FOLIA: Boolean by lazy {
+        try {
+            Class.forName("io.papermc.paper.threadedregions.RegionizedServer")
+            true
+        } catch (_: ClassNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Folia 上で動いているかを返す。Folia 判定はすべてここを使う。
+     */
+    @JvmStatic
+    fun isFolia(): Boolean = FOLIA
+
+    /**
      * Ensure this method is calling from specific thread.
      * Folia では「ティックスレッド（リージョン・グローバル）上か」を判定する。
      *

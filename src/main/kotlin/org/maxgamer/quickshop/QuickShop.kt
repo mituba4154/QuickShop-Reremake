@@ -297,6 +297,17 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (config.getBoolean("plugin.OpenInv")) {
             val openInv = pluginManager.getPlugin("OpenInv")
             openInvPlugin = openInv
+            if (openInv != null && Util.isFolia()) {
+                // OpenInv 自体は Folia に対応しているが、QuickShop はショップのリージョンスレッドから
+                // IOpenInv#loadPlayer / getSpecialEnderChest で所有者のエンダーチェストを読み書きする。
+                // 所有者がオンラインなら別リージョンのプレイヤーの在庫に触れ、オフラインならリージョンスレッド上で
+                // プレイヤーデータを同期読み込みするため、Folia ではエンダーチェストの在庫アクセスを無効にする
+                // （ContainerShop#inventory が null を返す）。フックの参照は残し、既存のエンダーチェストショップを
+                // 無効なコンテナとして削除しないようにする。
+                logger.warning("Disabled the OpenInv ender chest access on Folia: QuickShop would access the shop owner's ender chest from the shop's region thread " +
+                    "(the owner may be ticked by another region, and offline owners are loaded from disk synchronously). " +
+                    "Existing ender chest shops are kept, but they cannot trade while running on Folia.")
+            }
             if (openInv != null && openInv.isEnabled) {
                 try {
                     // クラスの衝突を避けるため OpenInv 自身のクラスローダーから読む
@@ -326,7 +337,11 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (config.getBoolean("plugin.BlockHub.enable")) {
             val blocksHub = pluginManager.getPlugin("BlocksHub")
             blocksHubPlugin = blocksHub
-            if (blocksHub != null && blocksHub.isEnabled) {
+            if (blocksHub != null && Util.isFolia()) {
+                // BlocksHub は Folia 非対応で、hasAccess は各保護プラグインの API をメインスレッド前提で呼び出す
+                logger.warning("Disabled the BlocksHub support on Folia: BlocksHub does not support Folia, and its access checks call other protection plugins assuming the main thread.")
+                blocksHubPlugin = null
+            } else if (blocksHub != null && blocksHub.isEnabled) {
                 if (Util.verifyClassLoader(blocksHub) && Util.loadClassAndCheckName(blocksHub, "org.primesoft.blockshub.BlocksHubBukkit")) {
                     logger.info("Successfully loaded BlockHub support!")
                 } else {
@@ -349,7 +364,13 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (config.getBoolean("plugin.LWC")) {
             val lwc = pluginManager.getPlugin("LWC")
             lwcPlugin = lwc
-            if (lwc != null && lwc.isEnabled) {
+            if (lwc != null && Util.isFolia()) {
+                // LWC は Folia 非対応で、findProtection はキャッシュに無ければ同期 DB 問い合わせを行い、
+                // そのキャッシュと DB 接続はメインスレッドからの逐次利用が前提
+                logger.warning("Disabled the LWC support on Folia: LWC does not support Folia, and its protection lookups run synchronous database queries " +
+                    "through caches that are only safe to use from the main thread.")
+                lwcPlugin = null
+            } else if (lwc != null && lwc.isEnabled) {
                 if (Util.verifyClassLoader(lwc) &&
                     Util.loadClassAndCheckName(lwc, "com.griefcraft.lwc.LWCPlugin") &&
                     Util.isMethodAvailable("com.griefcraft.lwc.LWC", "findProtection", org.bukkit.Location::class.java)

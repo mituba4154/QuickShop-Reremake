@@ -50,6 +50,9 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     /** 保護判定はリージョンスレッドから並行に読まれるため、スレッド安全なマップで保持する */
     private val registered: MutableMap<String, IntegratedPlugin> = ConcurrentHashMap(11)
 
+    /** Folia で無効化した連携（警告を一度だけ出すため） */
+    private val foliaWarned: MutableSet<Class<*>> = ConcurrentHashMap.newKeySet()
+
     override val integrationMap: Map<String, IntegratedPlugin>
         get() = Collections.unmodifiableMap(registered)
 
@@ -79,6 +82,9 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
         if (!isIntegrationClass(integratedPlugin.javaClass)) {
             throw InvalidIntegratedPluginClassException("Invaild Integration module: " + integratedPlugin.name)
         }
+        if (!isUsableOnThisServer(integratedPlugin.javaClass)) {
+            return
+        }
         if (!registered.containsKey(integratedPlugin.name)) {
             plugin.logger.info("Registering " + integratedPlugin.name + " integration")
             registered[integratedPlugin.name] = integratedPlugin
@@ -91,6 +97,10 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
      * @param integratedPluginClass custom integrated module class
      */
     override fun register(integratedPluginClass: Class<out IntegratedPlugin>) {
+        // 連携先の API を呼ぶコンストラクタもあるため、インスタンス化の前に判定する
+        if (!isUsableOnThisServer(integratedPluginClass)) {
+            return
+        }
         val integratedPlugin = try {
             integratedPluginClass.getConstructor(plugin.javaClass).newInstance(plugin)
         } catch (e: ReflectiveOperationException) {
@@ -113,6 +123,25 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     }
 
     private fun isIntegrationClass(clazz: Class<*>): Boolean = clazz.getDeclaredAnnotation(IntegrationStage::class.java) != null
+
+    /**
+     * この連携をこのサーバーで使ってよいか。
+     *
+     * Folia では、QuickShop がリージョンスレッドから呼ぶ連携先 API がメインスレッド前提（同期されないグローバル状態）の
+     * 組み込み連携だけを無効にし、理由を WARNING で一度だけ出す。Paper では常に true。
+     * 外部プラグインが登録する独自の連携は対象外（スレッドの扱いは登録側の責任）。
+     */
+    fun isUsableOnThisServer(integrationClass: Class<out IntegratedPlugin>): Boolean {
+        if (!Util.isFolia()) {
+            return true
+        }
+        val reason = FOLIA_UNSAFE_INTEGRATIONS[integrationClass] ?: return true
+        if (foliaWarned.add(integrationClass)) {
+            plugin.logger.warning("Disabled the ${integrationClass.simpleName} integration because it cannot be used safely on Folia: $reason" +
+                " QuickShop keeps this integration enabled on Paper.")
+        }
+        return false
+    }
 
     /**
      * Unregister integrated plugin from Integration system
@@ -204,6 +233,31 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
             put("SuperiorSkyblock", SuperiorSkyblock2Integration::class.java)
             put("AdvancedRegionMarket", AdvancedShopRegionMarketIntegration::class.java)
         }
+
+        /**
+         * Folia 上で無効にする組み込み連携と、その理由。
+         *
+         * いずれも連携先が Folia を公式にサポートしておらず、QuickShop がショップの作成・取引時に
+         * リージョンスレッドから呼ぶ保護判定 API が、メインスレッドだけが更新する同期されないデータを読む。
+         * 連携先が Folia 上で読み込まれていても（非公式の移植版など）、複数のリージョンスレッドから並行に呼ぶと
+         * 競合するため無理に動かさない。
+         * Towny / Residence / Lands / WorldGuard は Folia を公式にサポートしており、AdvancedRegionMarket は
+         * イベントの内容を読むだけなので対象外。
+         */
+        private val FOLIA_UNSAFE_INTEGRATIONS: Map<Class<out IntegratedPlugin>, String> = mapOf(
+            GriefPreventionIntegration::class.java to
+                "GriefPrevention does not officially support Folia, and its claim lookups (DataStore#getClaimAt, Claim#checkPermission) read unsynchronized collections that only the main thread is expected to modify.",
+            PlotSquaredIntegrationV6::class.java to
+                "PlotSquared does not officially support Folia, and plot flag lookups read flag containers that are not safe for concurrent access from region threads.",
+            FactionsUUIDIntegration::class.java to
+                "Factions does not officially support Folia, and its Board/FPlayers lookups read main-thread-only maps.",
+            FabledIntegration::class.java to
+                "FabledSkyblock does not officially support Folia, and its island manager is only safe to use from the main thread.",
+            IridiumSkyblockIntegration::class.java to
+                "IridiumSkyblock does not officially support Folia, and its island cache is only safe to use from the main thread.",
+            SuperiorSkyblock2Integration::class.java to
+                "SuperiorSkyblock2 does not officially support Folia, and its island grid and privilege lookups assume the main thread."
+        )
 
         @JvmStatic
         fun getBuiltInIntegrationMapping(): MutableMap<String, Class<out IntegratedPlugin>> = INTEGRATION_MAPPING

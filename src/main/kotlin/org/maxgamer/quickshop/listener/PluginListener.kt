@@ -58,7 +58,10 @@ class PluginListener(plugin: QuickShop) : AbstractQSListener(plugin) {
     fun onPluginEnabled(event: PluginEnableEvent) {
         val pluginName = event.plugin.name
         val pluginClass = SimpleIntegrationManager.getBuiltInIntegrationMapping()[pluginName]
-        if (pluginClass != null && plugin.config.getBoolean("integration." + pluginName.lowercase(Locale.ROOT) + ".enable")) {
+        if (pluginClass != null && plugin.config.getBoolean("integration." + pluginName.lowercase(Locale.ROOT) + ".enable")
+            // Folia で使えない連携は、load() で連携先の API やリスナーに触れる前に除外する
+            && (integrationHelper as? SimpleIntegrationManager)?.isUsableOnThisServer(pluginClass) != false
+        ) {
             try {
                 val integratedPlugin: IntegratedPlugin = pluginClass.getConstructor(plugin.javaClass).newInstance(plugin)
                 integratedPlugin.load()
