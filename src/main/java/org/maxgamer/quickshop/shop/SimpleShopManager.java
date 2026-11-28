@@ -306,6 +306,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
      */
     @Override
     public void createShop(@NotNull Shop shop, @NotNull Info info) {
+        createShop(shop, info, null);
+    }
+
+    private boolean createShop(@NotNull Shop shop, @NotNull Info info, @Nullable EconomyTransaction fee) {
         Util.ensureThread(false);
         Player player = plugin.getServer().getPlayer(shop.getOwner());
         if (player == null) {
@@ -318,42 +322,44 @@ public class SimpleShopManager implements ShopManager, Reloadable {
                 if (!plugin.getConfig().getBoolean("shop.allow-shop-without-space-for-sign")) {
                     plugin.text().of(player, "failed-to-put-sign").send();
                     Util.debugLog("Sign cannot placed cause no enough space(Not air block)");
-                    return;
+                    return false;
                 }
             }
         }
-        // sync add to prevent compete issue
-        addShop(shop.getLocation().getWorld().getName(), shop);
-        // load the shop finally
+        Location location = shop.getLocation().clone();
+        String worldName = Objects.requireNonNull(location.getWorld()).getName();
+        addShop(worldName, shop);
         shop.onLoad();
-        // first init
         shop.setSignText();
-        // save to database
-        plugin.getDatabaseHelper().createShop(shop, null, e ->
-                Util.mainThreadRun(() -> {
-                    // also remove from memory when failed
-                    shop.delete(true);
-                    plugin.getLogger()
-                            .log(Level.WARNING, "Shop create failed, trying to auto fix the database...", e);
-                    boolean backupSuccess = Util.backupDatabase();
-                    if (backupSuccess) {
-                        plugin.getDatabaseHelper().removeShop(shop);
-                    } else {
-                        plugin.getLogger().warning(
-                                "Failed to backup the database, all changes will revert after a reboot.");
+        plugin.getDatabaseHelper().createShop(shop, null, failure -> {
+            plugin.getLogger().log(Level.WARNING, "Could not save a new shop at " + location, failure);
+            if (location.isWorldLoaded()) {
+                Bukkit.getRegionScheduler().execute(plugin, location, () -> {
+                    Map<Location, Shop> local = getShops(worldName, location.getBlockX() >> 4, location.getBlockZ() >> 4);
+                    if (local != null && local.get(location) == shop && !shop.isDeleted()) {
+                        shop.delete(true);
+                        if (shop.isDeleted()) {
+                            refundFailedCreation(fee, location);
+                        }
                     }
-                    plugin.getDatabaseHelper().createShop(shop, null, e2 -> {
-                        plugin.getLogger()
-                                .log(Level.SEVERE, "Shop create failed, auto fix failed, the changes may won't commit to database.", e2);
-                        // MsgUtil.sendMessage(player, "shop-creation-failed");
-                        plugin.text().of(player, "shop-creation-failed").send();
-                        Util.mainThreadRun(() -> {
-                            shop.onUnload();
-                            removeShop(shop);
-                            shop.delete();
-                        });
-                    });
-                }));
+                });
+            }
+            player.getScheduler().run(plugin, task -> plugin.text().of(player, "shop-creation-failed").send(), null);
+        });
+        return true;
+    }
+
+    private void refundFailedCreation(@Nullable EconomyTransaction fee, Location location) {
+        if (fee == null) {
+            return;
+        }
+        try {
+            if (!fee.compensateCompletedTransaction()) {
+                plugin.getLogger().severe("Could not fully reverse the failed shop creation fee at " + location);
+            }
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(Level.SEVERE, "Could not reverse the failed shop creation fee at " + location, failure);
+        }
     }
 
     /**
@@ -640,15 +646,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
     public void removeShop(@NotNull Shop shop) {
         Location loc = shop.getLocation();
         String world = Objects.requireNonNull(loc.getWorld()).getName();
-        Map<ShopChunk, Map<Location, Shop>> inWorld = this.getShops().get(world);
-        int x = (int) Math.floor((loc.getBlockX()) / 16.0);
-        int z = (int) Math.floor((loc.getBlockZ()) / 16.0);
-        ShopChunk shopChunk = new SimpleShopChunk(world, x, z);
-        Map<Location, Shop> inChunk = inWorld.get(shopChunk);
-        if (inChunk == null) {
-            return;
+        Map<Location, Shop> inChunk = getShops(world, loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
+        if (inChunk != null) {
+            inChunk.remove(loc, shop);
         }
-        inChunk.remove(loc);
     }
 
     /**
@@ -1030,8 +1031,8 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         if (QuickShop.getPermissionManager().hasPermission(p, "quickshop.bypasscreatefee")) {
             createCost = 0;
         }
+        EconomyTransaction economyTransaction = null;
         if (createCost > 0) {
-            EconomyTransaction economyTransaction;
             if (plugin.getConfig().getBoolean("shop.cost-goto-tax-account")) {
                 economyTransaction = EconomyTransaction.builder()
                         .taxAccount(cacheTaxAccount)
@@ -1070,8 +1071,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
             }
         }
 
-        // The shop about successfully created
-        createShop(shop, info);
+        if (!createShop(shop, info, economyTransaction)) {
+            refundFailedCreation(economyTransaction, shop.getLocation());
+            return;
+        }
         if (!plugin.getConfig().getBoolean("shop.lock")) {
             plugin.text().of(p, "shops-arent-locked").send();
         }
