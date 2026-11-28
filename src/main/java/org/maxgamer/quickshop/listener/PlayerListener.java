@@ -170,7 +170,7 @@ public class PlayerListener extends AbstractQSListener {
             }
             Shop controlPanelShop = plugin.getShopManager().getShop(Objects.requireNonNull(block).getLocation());
             if (controlPanelShop != null) {
-                if ((controlPanelShop.getOwner().equals(p.getUniqueId()) || QuickShop.getPermissionManager().hasPermission(p, "quickshop.other.control"))) {
+                if (Util.canManageShop(p, controlPanelShop, "quickshop.other.control")) {
                     MsgUtil.sendControlPanelInfo(p, Objects.requireNonNull(plugin.getShopManager().getShop(block.getLocation())));
                     this.playClickSound(e.getPlayer());
                     Objects.requireNonNull(plugin.getShopManager().getShop(block.getLocation())).setSignText();
