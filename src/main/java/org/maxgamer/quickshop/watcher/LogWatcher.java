@@ -99,10 +99,11 @@ public class LogWatcher extends BukkitRunnable implements AutoCloseable {
 
     @Override
     @SneakyThrows
-    public void close() {
+    public synchronized void close() {
         if (printWriter != null) {
-            printWriter.flush();
+            run();
             printWriter.close();
+            printWriter = null;
         }
     }
 
@@ -111,7 +112,7 @@ public class LogWatcher extends BukkitRunnable implements AutoCloseable {
     }
 
     @Override
-    public void run() {
+    public synchronized void run() {
         if (printWriter == null) {
             //Waiting for init
             return;

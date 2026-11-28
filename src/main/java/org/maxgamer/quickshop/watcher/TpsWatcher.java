@@ -677,48 +677,11 @@ Public License instead of this License.  But first, please read
 
 package org.maxgamer.quickshop.watcher;
 
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.Bukkit;
 
-import java.util.LinkedList;
-
-/**
- * @author EssentialsX
- * https://github.com/EssentialsX/Essentials/blob/90e4845627551a02a5868141544396bf50ac51a9/Essentials/src/main/java/com/earth2me/essentials/EssentialsTimer.java#L13
- */
-public class TpsWatcher extends BukkitRunnable {
-    @SuppressWarnings("FieldCanBeLocal")
-    private final static long TICK_INTERVAL = 50;
-    private final LinkedList<Double> history = new LinkedList<>();
-    private transient long lastPoll = System.nanoTime();
-
-    public TpsWatcher() {
-        history.add(20d);
-    }
-
-    @Override
-    public void run() {
-        final long startTime = System.nanoTime();
-        long timeSpent = (startTime - lastPoll) / 1000;
-        if (timeSpent == 0) {
-            timeSpent = 1;
-        }
-        if (history.size() > 10) {
-            history.remove();
-        }
-        final double tps = TICK_INTERVAL * 1000000.0 / timeSpent;
-        if (tps <= 21) {
-            history.add(tps);
-        }
-        lastPoll = startTime;
-    }
-
+/** @author EssentialsX (original implementation) */
+public class TpsWatcher {
     public double getAverageTPS() {
-        double avg = 0;
-        for (final Double f : history) {
-            if (f != null) {
-                avg += f;
-            }
-        }
-        return avg / history.size();
+        return Bukkit.getTPS()[0];
     }
 }

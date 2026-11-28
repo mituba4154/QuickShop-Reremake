@@ -22,8 +22,7 @@ package org.maxgamer.quickshop.watcher;
 import lombok.Getter;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.event.CalendarEvent;
 import org.maxgamer.quickshop.util.Util;
@@ -31,6 +30,7 @@ import org.maxgamer.quickshop.util.Util;
 import java.io.File;
 import java.io.IOException;
 import java.util.Calendar;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 /**
@@ -38,13 +38,13 @@ import java.util.logging.Level;
  *
  * @author Ghost_chu
  */
-public class CalendarWatcher extends BukkitRunnable {
+public class CalendarWatcher implements Runnable {
     @Getter
     private final File calendarFile = new File(Util.getCacheFolder(), "calendar.cache");
     @Getter
     private final YamlConfiguration configuration;
     private final QuickShop plugin;
-    private BukkitTask task;
+    private ScheduledTask task;
 
     public CalendarWatcher(QuickShop plugin) {
         this.plugin = plugin;
@@ -59,17 +59,15 @@ public class CalendarWatcher extends BukkitRunnable {
     }
 
     public void start() {
-        task = this.runTaskTimerAsynchronously(plugin, 20, 20);
+        task = Bukkit.getAsyncScheduler().runAtFixedRate(plugin, scheduled -> run(), 1, 1, TimeUnit.SECONDS);
     }
 
-    public void stop() {
-        save();
-        try {
-            if (task != null && !task.isCancelled()) {
-                task.cancel();
-            }
-        } catch (IllegalStateException ignored) {
+    public synchronized void stop() {
+        if (task != null) {
+            task.cancel();
+            task = null;
         }
+        save();
     }
 
     public CalendarEvent.CalendarTriggerType getAndUpdate() {
@@ -142,8 +140,11 @@ public class CalendarWatcher extends BukkitRunnable {
      * The action to be performed by this timer task.
      */
     @Override
-    public void run() {
+    public synchronized void run() {
+        if (task == null || task.isCancelled() || !plugin.isEnabled()) {
+            return;
+        }
         CalendarEvent.CalendarTriggerType type = getAndUpdate();
-        Util.mainThreadRun(() -> Bukkit.getPluginManager().callEvent(new CalendarEvent(type)));
+        Bukkit.getGlobalRegionScheduler().run(plugin, scheduled -> new CalendarEvent(type).callEvent());
     }
 }

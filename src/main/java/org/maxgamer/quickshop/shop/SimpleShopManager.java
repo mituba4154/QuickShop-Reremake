@@ -229,22 +229,13 @@ public class SimpleShopManager implements ShopManager, Reloadable {
      */
     @Override
     public void clear() {
-        Util.ensureThread(false);
-        if (plugin.isDisplayEnabled()) {
-            for (World world : plugin.getServer().getWorlds()) {
-                for (Chunk chunk : world.getLoadedChunks()) {
-                    Map<Location, Shop> inChunk = this.getShops(chunk);
-                    if (inChunk == null || inChunk.isEmpty()) {
-                        continue;
-                    }
-                    for (Shop shop : inChunk.values()) {
-                        if (shop.isLoaded()) {
-                            shop.onUnload();
-                        }
-                    }
-                }
+        for (Shop shop : loadedShops) {
+            Location location = shop.getLocation();
+            if (shop.isLoaded() && location.isWorldLoaded() && Bukkit.isOwnedByCurrentRegion(location)) {
+                shop.onUnload();
             }
         }
+        this.loadedShops.clear();
         this.actions.clear();
         this.shops.clear();
     }

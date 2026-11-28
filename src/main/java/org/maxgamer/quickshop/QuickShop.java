@@ -30,6 +30,7 @@ import lombok.Setter;
 import me.minebuilders.clearlag.listeners.ItemMergeListener;
 import org.apache.commons.lang3.StringUtils;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.ConfigurationSection;
@@ -44,8 +45,7 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.java.JavaPluginLoader;
-import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.scheduler.BukkitTask;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -141,7 +141,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -149,6 +148,7 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 public class QuickShop extends JavaPlugin implements QuickShopAPI {
@@ -176,7 +176,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
      * The shop limites.
      */
     private final ConfigProvider configProvider = new ConfigProvider(this, new File(getDataFolder(), "config.yml"));
-    private final List<BukkitTask> timerTaskList = new ArrayList<>(3);
+    private final List<ScheduledTask> timerTaskList = new ArrayList<>(3);
     @Getter
     private final ReloadManager reloadManager = new ReloadManager();
     /* Public QuickShop API End */
@@ -703,13 +703,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         if (this.integrationHelper != null) {
             this.integrationHelper.callIntegrationsUnload(IntegrateStage.onUnloadBegin);
         }
-        Util.debugLog("Unloading all shops...");
-        try {
-            if (getShopManager() != null) {
-                getShopManager().getLoadedShops().forEach(Shop::onUnload);
-            }
-        } catch (Exception ignored) {
-        }
         Util.debugLog("Unregister hooks...");
         if (worldEditAdapter != null) {
             worldEditAdapter.unregister();
@@ -735,32 +728,16 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         }
 
         Util.debugLog("Unregistering tasks...");
-        if (logWatcher != null) {
-            logWatcher.close();
-        }
-        Iterator<BukkitTask> taskIterator = timerTaskList.iterator();
-        while (taskIterator.hasNext()) {
-            BukkitTask task = taskIterator.next();
-            if (!task.isCancelled()) {
-                task.cancel();
-            }
-            taskIterator.remove();
-        }
+        timerTaskList.forEach(ScheduledTask::cancel);
+        timerTaskList.clear();
         if (calendarWatcher != null) {
             calendarWatcher.stop();
         }
-
-        try {
-            tpsWatcher.cancel();
-        } catch (IllegalStateException ignored) {
+        if (logWatcher != null) {
+            logWatcher.close();
         }
-
-        Util.debugLog("Cleanup tasks...");
-
-        try {
-            Bukkit.getScheduler().cancelTasks(this);
-        } catch (Throwable ignored) {
-        }
+        Bukkit.getGlobalRegionScheduler().cancelTasks(this);
+        Bukkit.getAsyncScheduler().cancelTasks(this);
 
         Util.debugLog("Cleanup listeners...");
         HandlerList.unregisterAll(this);
@@ -934,8 +911,8 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         // This should be inited before shop manager
         if (this.display && getConfig().getBoolean("shop.display-auto-despawn")) {
             this.displayAutoDespawnWatcher = new DisplayAutoDespawnWatcher(this);
-            //BUKKIT METHOD SHOULD ALWAYS EXECUTE ON THE SERVER MAIN THEAD
-            timerTaskList.add(this.displayAutoDespawnWatcher.runTaskTimer(this, 20, getConfig().getInt("shop.display-check-time"))); // not worth async
+            timerTaskList.add(Bukkit.getGlobalRegionScheduler().runAtFixedRate(this,
+                    task -> displayAutoDespawnWatcher.run(), 20, Math.max(1, getConfig().getInt("shop.display-check-time"))));
         }
 
         getLogger().info("Registering commands...");
@@ -1005,13 +982,20 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
                     getLogger().severe("Shop.display-items-check-ticks is too low! It may cause HUGE lag! Pick a number > 3000");
                 }
                 getLogger().info("Registering DisplayCheck task....");
-                timerTaskList.add(getServer().getScheduler().runTaskTimer(this, () -> {
+                timerTaskList.add(Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, task -> {
                     for (Shop shop : getShopManager().getLoadedShops()) {
                         //Shop may be deleted or unloaded when iterating
                         if (shop.isDeleted() || !shop.isLoaded()) {
                             continue;
                         }
-                        shop.checkDisplay();
+                        Location location = shop.getLocation();
+                        if (location.isWorldLoaded()) {
+                            Bukkit.getRegionScheduler().run(this, location, regionTask -> {
+                                if (shop.isLoaded() && !shop.isDeleted()) {
+                                    shop.checkDisplay();
+                                }
+                            });
+                        }
                     }
                 }, 1L, getDisplayItemCheckTicks()));
             } else {
@@ -1036,22 +1020,21 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         /* Delay the Ecoonomy system load, give a chance to let economy system register. */
         /* And we have a listener to listen the ServiceRegisterEvent :) */
         Util.debugLog("Loading economy system...");
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                loadEcon();
-                new EconomySetupListener(QuickShop.this).register();
-            }
-        }.runTaskLater(this, 1);
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            loadEcon();
+            new EconomySetupListener(this).register();
+        }, 1);
         Util.debugLog("Registering watchers...");
         calendarWatcher = new CalendarWatcher(this);
         if (logWatcher != null) {
-            timerTaskList.add(logWatcher.runTaskTimerAsynchronously(this, 10, 10));
+            timerTaskList.add(Bukkit.getAsyncScheduler().runAtFixedRate(this,
+                    task -> logWatcher.run(), 500, 500, TimeUnit.MILLISECONDS));
             getLogger().info("Log actions is enabled, actions will log in the qs.log file!");
         }
         if (getConfig().getBoolean("shop.ongoing-fee.enable")) {
             ongoingFeeWatcher = new OngoingFeeWatcher(this);
-            timerTaskList.add(ongoingFeeWatcher.runTaskTimerAsynchronously(this, 0, getConfig().getInt("shop.ongoing-fee.ticks")));
+            timerTaskList.add(Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, task -> ongoingFeeWatcher.run(),
+                    1, Math.max(1, getConfig().getInt("shop.ongoing-fee.ticks"))));
             getLogger().info("Ongoing fee feature is enabled.");
         }
         integrationHelper.searchAndRegisterPlugins();
@@ -1061,9 +1044,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         } else {
             loaded = true;
         }
-        calendarWatcher = new CalendarWatcher(this);
         calendarWatcher.start();
-        tpsWatcher.runTaskTimer(this, 1000, 50);
         this.shopPurger = new ShopPurger(this);
         if (getConfig().getBoolean("purge.at-server-startup")) {
             shopPurger.purge();
@@ -1071,7 +1052,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         //Detect and do offline player name to uuid caching
         OfflinePlayer[] offlinePlayers = getServer().getOfflinePlayers();
         if (offlinePlayers.length > 2000) {
-            getServer().getScheduler().runTaskAsynchronously(this, () -> PlayerFinder.doLargeOfflineCachingWork(this, offlinePlayers));
+            Bukkit.getAsyncScheduler().runNow(this, task -> PlayerFinder.doLargeOfflineCachingWork(this, offlinePlayers));
         }
         Util.debugLog("Now using display-type: " + AbstractDisplayItem.getNowUsing().name());
         getLogger().info("QuickShop Loaded! " + enableTimer.stopAndGetTimePassed() + " ms.");
@@ -2171,7 +2152,8 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         if (unregisterListeners) {
             HandlerList.unregisterAll(this);
         }
-        Bukkit.getScheduler().cancelTasks(this);
+        Bukkit.getGlobalRegionScheduler().cancelTasks(this);
+        Bukkit.getAsyncScheduler().cancelTasks(this);
     }
 
     public void registerCustomCommands() {
