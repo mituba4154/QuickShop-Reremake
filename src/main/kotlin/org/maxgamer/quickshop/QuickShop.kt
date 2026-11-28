@@ -1133,7 +1133,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             c.set("lockette.lore", null)
             c.set("lockette.displayname", null)
             c.set("float", null)
-            c.set("lockette.enable", true)
             c.set("shop.blacklist-world", arrayListOf("disabled_world_name"))
         }
         step(24) {}
@@ -1192,7 +1191,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         step(43) {}
         step(44) { c.set("matcher.item.repaircost", false) }
         step(45) { c.set("shop.display-item-use-name", true) }
-        step(46) { c.set("shop.max-shops-checks-in-once", 100) }
+        step(46) {}
         step(47) {}
         step(48) {
             c.set("permission-type", null)
@@ -1278,7 +1277,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             }
         }
         step(76) {
-            c.set("database.auto-fix-encoding-issue-in-database", false)
             c.set("send-shop-protection-alert", false)
             c.set("send-display-item-protection-alert", false)
             c.set("shop.use-fast-shop-search-algorithm", false)
@@ -1408,7 +1406,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             c.set("integration.lands.whitelist-mode", false)
             c.set("integration.lands.ignore-disabled-worlds", true)
         }
-        step(108) { c.set("debug.shop-deletion", false) }
+        step(108) {}
         step(109) { c.set("shop.protection-checking-blacklist", listOf("disabled_world")) }
         step(110) { c.set("integration.worldguard.any-owner", true) }
         step(111) {
@@ -1713,10 +1711,13 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     companion object {
         /**
          * どこからも読まれなくなった設定キー。
-         * 上流専用機能（テレメトリ・自動アップデーター・エラー報告）と、選択肢が一つしか残っていないチャット方式・未実装のサーバー種別。
+         * 上流専用機能（テレメトリ・自動アップデーター・エラー報告）と、選択肢が一つしか残っていないチャット方式・未実装のサーバー種別、
+         * 読み込む処理が無いまま設定ファイルにだけ残っていた項目。
          */
         private val REMOVED_KEYS = listOf(
-            "disabled-metrics", "anonymous-metrics", "updater", "auto-report-errors", "chat-type", "server-platform"
+            "disabled-metrics", "anonymous-metrics", "updater", "auto-report-errors", "chat-type", "server-platform",
+            "force-bukkit-chat-handler", "shop.remove-protection-trigger", "shop.max-shops-checks-in-once",
+            "database.auto-fix-encoding-issue-in-database", "lockette.enable", "plugin.Multiverse-Core", "debug.shop-deletion"
         )
 
         /** 現在有効な QuickShop のインスタンス */
