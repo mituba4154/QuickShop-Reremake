@@ -215,6 +215,15 @@
                     </transformers>
                     <filters>
                         <filter>
+                            <artifact>me.lucko:helper</artifact>
+                            <excludes>
+                                <exclude>me/lucko/helper/reflect/**</exclude>
+                                <exclude>me/lucko/shadow/**</exclude>
+                                <exclude>me/lucko/helper/text/adapter/bukkit/**</exclude>
+                                <exclude>me/lucko/helper/text3/adapter/bukkit/**</exclude>
+                            </excludes>
+                        </filter>
+                        <filter>
                             <artifact>*:*</artifact>
                             <excludes>
                                 <exclude>META-INF/*.SF</exclude>
@@ -751,22 +760,6 @@
             <artifactId>helper</artifactId>
             <version>5.6.13</version>
             <scope>compile</scope>
-        </dependency>
-        <dependency>
-            <groupId>me.lucko</groupId>
-            <artifactId>helper-profiles</artifactId>
-            <version>1.2.0</version>
-            <scope>compile</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>com.destroystokyo.paper</groupId>
-                    <artifactId>paper-api</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>com.google.guava</groupId>
-                    <artifactId>guava</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <!--        <dependency>-->
         <!--            <groupId>com.github.alex9849.arm-shopbridge</groupId>-->

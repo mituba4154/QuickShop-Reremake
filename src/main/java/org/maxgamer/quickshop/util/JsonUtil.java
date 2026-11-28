@@ -26,7 +26,7 @@ import me.lucko.helper.datatree.DataTree;
 import me.lucko.helper.gson.typeadapters.BukkitSerializableAdapterFactory;
 import me.lucko.helper.gson.typeadapters.GsonSerializableAdapterFactory;
 import me.lucko.helper.gson.typeadapters.JsonElementTreeSerializer;
-import me.lucko.helper.text3.serializer.gson.GsonComponentSerializer;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.Reader;
@@ -41,7 +41,7 @@ import java.util.Objects;
  */
 public final class JsonUtil {
     private static final Gson REGULAR_GSON = new Gson();
-    private static final Gson STANDARD_GSON = GsonComponentSerializer.populate(new GsonBuilder())
+    private static final Gson STANDARD_GSON = GsonComponentSerializer.gson().populator().apply(new GsonBuilder())
             .registerTypeHierarchyAdapter(DataTree.class, JsonElementTreeSerializer.INSTANCE)
             .registerTypeAdapterFactory(GsonSerializableAdapterFactory.INSTANCE)
             .registerTypeAdapterFactory(BukkitSerializableAdapterFactory.INSTANCE)
@@ -51,7 +51,7 @@ public final class JsonUtil {
             .disableHtmlEscaping()
             .create();
 
-    private static final Gson PRETTY_PRINT_GSON = GsonComponentSerializer.populate(new GsonBuilder())
+    private static final Gson PRETTY_PRINT_GSON = GsonComponentSerializer.gson().populator().apply(new GsonBuilder())
             .registerTypeHierarchyAdapter(DataTree.class, JsonElementTreeSerializer.INSTANCE)
             .registerTypeAdapterFactory(GsonSerializableAdapterFactory.INSTANCE)
             .registerTypeAdapterFactory(BukkitSerializableAdapterFactory.INSTANCE)
