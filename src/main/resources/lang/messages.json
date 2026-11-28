@@ -3,7 +3,13 @@
     "amount": "Quantity (up to {0})",
     "buy": "Buy",
     "sell": "Sell",
-    "invalid-amount": "Enter a positive whole number."
+    "invalid-amount": "Enter a positive whole number.",
+    "all": "Trade all",
+    "create": "Create shop",
+    "create-selling": "Create selling shop",
+    "create-buying": "Create buying shop",
+    "price": "Price",
+    "invalid-price": "Enter a finite price of zero or greater."
   },
   "_comment": "Hi translator! If you editing this from Github or from code sources, you should go https://crowdin.com/project/quickshop-reremake",
   "file-test": "This is a test textfile. We use it to test if the messages.json is broken. You can fill it with any easter eggs you like here :)",

@@ -33,6 +33,7 @@ import org.maxgamer.quickshop.api.command.CommandHandler;
 import org.maxgamer.quickshop.api.shop.Info;
 import org.maxgamer.quickshop.api.shop.ShopAction;
 import org.maxgamer.quickshop.shop.SimpleInfo;
+import org.maxgamer.quickshop.shop.SimpleShopManager;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.holder.Result;
@@ -148,22 +149,30 @@ public class SubCommand_Create implements CommandHandler<Player> {
             // Send creation menu.
             Info info = new SimpleInfo(b.getLocation(), ShopAction.CREATE, item, b.getRelative(sender.getFacing().getOppositeFace()), false);
             plugin.getShopManager().getActions().put(sender.getUniqueId(), info);
-            if (plugin.getConfig().getBoolean("shop.create-needs-select-type")) {
-                if (cmdArg.length >= 1) {
-                    info.setPendingCreateMessage(cmdArg[0]);
-                }
+            String price = cmdArg.length >= 1 ? cmdArg[0] : null;
+            boolean selectType = plugin.getConfig().getBoolean("shop.create-needs-select-type");
+            if (selectType) {
                 info.setAction(CREATE_TYPE_INPUT);
-                plugin.getQuickChat().sendExecutableChat(sender, plugin.text().of(sender, "select-shop-type-or-cancel").forLocale(),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
-            } else {
-                if (cmdArg.length >= 1) {
-                    String price = cmdArg[0];
-                    plugin.getShopManager().handleChat(sender, price);
+                info.setPendingCreateMessage(price);
+            } else if (price != null) {
+                plugin.getShopManager().handleChat(sender, price);
+                return;
+            }
+            Runnable prompt = () -> {
+                if (selectType) {
+                    plugin.getQuickChat().sendExecutableChat(sender, plugin.text().of(sender, "select-shop-type-or-cancel").forLocale(),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(sender, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
                 } else {
-                    plugin.text().of(sender, "how-much-to-trade-for", MsgUtil.getTranslateText(Objects.requireNonNull(item)), Integer.toString(plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.stacks") ? item.getAmount() : 1)).send();
+                    int size = plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.stacks")
+                            ? info.getItem().getAmount() : 1;
+                    plugin.text().of(sender, "how-much-to-trade-for", MsgUtil.getTranslateText(info.getItem()), Integer.toString(size)).send();
                 }
+            };
+            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
+                    || !manager.openCreationInventory(sender, info, price, prompt)) {
+                prompt.run();
             }
             return;
         }

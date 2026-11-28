@@ -6,6 +6,7 @@ package org.maxgamer.quickshop.ui
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.mituba01.negilib.api.NegiLib
 import org.mituba01.negilib.api.interaction.CloseReason
 import org.mituba01.negilib.api.interaction.UiInteraction
@@ -21,23 +22,32 @@ import org.mituba01.negilib.api.renderer.RenderRequest
 import org.mituba01.negilib.api.session.UiSessionId
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.shop.Shop
-import org.maxgamer.quickshop.util.MsgUtil
+import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.BiConsumer
 import java.util.function.Consumer
 import java.util.logging.Level
 
 object NegiShopInventory {
     private val tradeDocument = UiDocumentId.of("quickshop", "trade")
+    private val createDocument = UiDocumentId.of("quickshop", "create")
     private val confirmAction = UiElementId.of("confirm")
-    private val amountField = "amount"
+    private val allAction = UiElementId.of("all")
+    private val sellingShop = UiElementId.of("selling")
+    private val buyingShop = UiElementId.of("buying")
+    private const val amountField = "amount"
+    private const val priceField = "price"
     private val legacyText = LegacyComponentSerializer.legacySection()
 
     @JvmStatic
     fun isAvailable(): Boolean = NegiLib.service(1, 0).isPresent
 
     @JvmStatic
-    fun closeTradeSessions() {
-        NegiLib.service(1, 0).ifPresent { it.closeForDocument(tradeDocument, CloseReason.PLUGIN_DISABLE) }
+    fun closeSessions() {
+        NegiLib.service(1, 0).ifPresent {
+            it.closeForDocument(tradeDocument, CloseReason.PLUGIN_DISABLE)
+            it.closeForDocument(createDocument, CloseReason.PLUGIN_DISABLE)
+        }
     }
 
     @JvmStatic
@@ -51,8 +61,6 @@ object NegiShopInventory {
         cancel: Runnable,
         fallback: Runnable
     ): Boolean {
-        val service = NegiLib.service(1, 0).orElse(null) ?: return false
-        val playerId = player.uniqueId
         val item = shop.item
         val document = UiDocument.builder(tradeDocument, text(plugin, player, "menu.shop-information"))
             .addInput(UiTextInput(amountField, text(plugin, player, "inventory-ui.amount", maximum.toString()),
@@ -61,34 +69,101 @@ object NegiShopInventory {
                 text(plugin, player, if (shop.isSelling) "inventory-ui.buy" else "inventory-ui.sell"))
                 .item(UiItemSpec.builder(item.type.key.toString())
                     .name(item.displayName())
-                    .lore(listOf(text(plugin, player, "menu.price-per-stack", MsgUtil.getTranslateText(item),
+                    .lore(listOf(text(plugin, player, "menu.price-per-stack", Util.getItemStackName(item),
                         price.orEmpty(), item.amount.toString())))
                     .build())
                 .build())
+            .addAction(UiActionElement.builder(allAction, text(plugin, player, "inventory-ui.all"))
+                .enabled(maximum > 0).build())
             .build()
+        return open(plugin, player, document, cancel, fallback) { interaction ->
+            when (interaction.elementId()) {
+                allAction -> {
+                    val all = plugin.config.getString("shop.word-for-trade-all-items", "all") ?: "all"
+                    if (maximum <= 0) null else Runnable { submit.accept(all) }
+                }
+                confirmAction -> {
+                    val amount = interaction.input(amountField).orElse("").trim().toIntOrNull()
+                    if (amount == null || amount <= 0) {
+                        reportInvalid(plugin, player, "inventory-ui.invalid-amount")
+                        null
+                    } else {
+                        Runnable { submit.accept(amount.toString()) }
+                    }
+                }
+                else -> null
+            }
+        }
+    }
 
+    @JvmStatic
+    fun openCreation(
+        plugin: QuickShop,
+        player: Player,
+        shopItem: ItemStack,
+        selectType: Boolean,
+        canCreateBuyingShop: Boolean,
+        presetPrice: String?,
+        submit: BiConsumer<String, String>,
+        cancel: Runnable,
+        fallback: Runnable
+    ): Boolean {
+        val document = UiDocument.builder(createDocument, text(plugin, player, "inventory-ui.create"))
+            .addInput(UiTextInput(priceField, text(plugin, player, "inventory-ui.price"),
+                presetPrice.orEmpty(), 32, true, null))
+        val item = UiItemSpec.builder(shopItem.type.key.toString()).name(shopItem.displayName()).build()
+        val sellingLabel = if (selectType) "inventory-ui.create-selling" else "inventory-ui.create"
+        document.addAction(UiActionElement.builder(sellingShop, text(plugin, player, sellingLabel)).item(item).build())
+        if (selectType && canCreateBuyingShop) {
+            document.addAction(UiActionElement.builder(buyingShop, text(plugin, player, "inventory-ui.create-buying"))
+                .item(item).build())
+        }
+        return open(plugin, player, document.build(), cancel, fallback) { interaction ->
+            val type = when (interaction.elementId()) {
+                sellingShop -> "SELL"
+                buyingShop -> if (selectType && canCreateBuyingShop) "BUY" else null
+                else -> null
+            }
+            if (type == null) {
+                null
+            } else {
+                val value = interaction.input(priceField).orElse("").trim()
+                val price = value.toDoubleOrNull()
+                if (price == null || !price.isFinite() || price < 0) {
+                    reportInvalid(plugin, player, "inventory-ui.invalid-price")
+                    null
+                } else {
+                    Runnable { submit.accept(type, value) }
+                }
+            }
+        }
+    }
+
+    private fun open(
+        plugin: QuickShop,
+        player: Player,
+        document: UiDocument,
+        cancel: Runnable,
+        fallback: Runnable,
+        operation: (UiInteraction) -> Runnable?
+    ): Boolean {
+        val service = NegiLib.service(1, 0).orElse(null) ?: return false
+        val playerId = player.uniqueId
         val resolved = AtomicBoolean()
         val listener = object : UiSessionListener {
             override fun onInteraction(interaction: UiInteraction) {
                 if (interaction.playerId() != playerId || interaction.documentId() != document.id()
-                    || interaction.revision() != document.revision() || interaction.elementId() != confirmAction
-                    || !interaction.interactionType().isPrimary
+                    || interaction.revision() != document.revision() || !interaction.interactionType().isPrimary
                 ) return
                 val session = service.session(interaction.sessionId()).orElse(null) ?: return
                 if (!session.active() || session.playerId() != playerId || session.documentId() != document.id()
                     || session.revision() != document.revision()
                 ) return
-                val amount = interaction.input(amountField).orElse("").trim().toIntOrNull()
-                if (amount == null || amount <= 0) {
-                    player.scheduler.run(plugin, {
-                        plugin.text().of(player, "inventory-ui.invalid-amount").send()
-                    }, null)
-                    return
-                }
+                val action = operation(interaction) ?: return
                 if (!resolved.compareAndSet(false, true)) return
                 player.scheduler.run(plugin, {
                     service.close(interaction.sessionId(), CloseReason.USER)
-                    submit.accept(amount.toString())
+                    action.run()
                 }, cancel)
             }
 
@@ -114,6 +189,10 @@ object NegiShopInventory {
         return true
     }
 
+    private fun reportInvalid(plugin: QuickShop, player: Player, key: String) {
+        player.scheduler.run(plugin, { plugin.text().of(player, key).send() }, null)
+    }
+
     private fun text(plugin: QuickShop, player: Player, key: String, vararg arguments: String): Component =
-        legacyText.deserialize(plugin.text().of(player, key, *arguments).forLocale().replace('&', '§'))
+        legacyText.deserialize(plugin.text().of(player, key, *arguments).forLocale())
 }

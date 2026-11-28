@@ -338,14 +338,23 @@ public class PlayerListener extends AbstractQSListener {
             // Send creation menu.
             final SimpleInfo info = new SimpleInfo(b.getLocation(), ShopAction.CREATE, e.getItem(), last, false);
             plugin.getShopManager().getActions().put(p.getUniqueId(), info);
-            if (plugin.getConfig().getBoolean("shop.create-needs-select-type")) {
+            boolean selectType = plugin.getConfig().getBoolean("shop.create-needs-select-type");
+            if (selectType) {
                 info.setAction(CREATE_TYPE_INPUT);
-                plugin.getQuickChat().sendExecutableChat(p, plugin.text().of(p, "select-shop-type-or-cancel").forLocale(),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
-                        new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
-            } else {
-                plugin.text().of(p, "how-much-to-trade-for", MsgUtil.getTranslateText(Objects.requireNonNull(e.getItem())), Integer.toString(plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(p, "quickshop.create.stacks") ? item.getAmount() : 1)).send();
+            }
+            Runnable prompt = () -> {
+                if (selectType) {
+                    plugin.getQuickChat().sendExecutableChat(p, plugin.text().of(p, "select-shop-type-or-cancel").forLocale(),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-selling-button").forLocale(), "/qs amount SELL"),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-buying-button").forLocale(), "/qs amount BUY"),
+                            new AbstractMap.SimpleEntry<>(plugin.text().of(p, "select-shop-type-or-cancel-cancel-button").forLocale(), "/qs amount CANCEL"));
+                } else {
+                    plugin.text().of(p, "how-much-to-trade-for", MsgUtil.getTranslateText(Objects.requireNonNull(e.getItem())), Integer.toString(plugin.isAllowStack() && QuickShop.getPermissionManager().hasPermission(p, "quickshop.create.stacks") ? item.getAmount() : 1)).send();
+                }
+            };
+            if (!(plugin.getShopManager() instanceof SimpleShopManager manager)
+                    || !manager.openCreationInventory(p, info, null, prompt)) {
+                prompt.run();
             }
             //Prevent use item by ancient
             if (e.getAction() == Action.RIGHT_CLICK_BLOCK) {

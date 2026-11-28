@@ -71,6 +71,7 @@ import org.maxgamer.quickshop.api.shop.ShopType;
 import org.maxgamer.quickshop.economy.Trader;
 import org.maxgamer.quickshop.integration.SimpleIntegrationManager;
 import org.maxgamer.quickshop.localization.LocalizedMessagePair;
+import org.maxgamer.quickshop.ui.NegiShopInventory;
 import org.maxgamer.quickshop.util.CalculateUtil;
 import org.maxgamer.quickshop.util.ChatSheetPrinter;
 import org.maxgamer.quickshop.util.MsgUtil;
@@ -487,6 +488,32 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         }
     }
 
+    public boolean openCreationInventory(Player player, Info info, String presetPrice, Runnable fallback) {
+        if (!plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")) {
+            return false;
+        }
+        boolean selectType = info.getAction() == CREATE_TYPE_INPUT;
+        boolean buying = QuickShop.getPermissionManager().hasPermission(player, "quickshop.create.buy");
+        return NegiShopInventory.openCreation(plugin, player, info.getItem(), selectType, buying, presetPrice,
+                (type, price) -> {
+                    if (actions.get(player.getUniqueId()) != info) {
+                        return;
+                    }
+                    if (selectType) {
+                        info.setPendingCreateMessage(price);
+                        handleActionInput(player, info, type);
+                    } else {
+                        handleActionInput(player, info, price);
+                    }
+                },
+                () -> actions.remove(player.getUniqueId(), info),
+                () -> {
+                    if (actions.get(player.getUniqueId()) == info) {
+                        fallback.run();
+                    }
+                });
+    }
+
     public void handleActionInput(@NotNull Player p, @NotNull Info info, @NotNull String input) {
         String message = ChatColor.stripColor(net.md_5.bungee.api.ChatColor.stripColor(input));
         QSHandleChatEvent event = new QSHandleChatEvent(p, message);
@@ -871,6 +898,11 @@ public class SimpleShopManager implements ShopManager, Reloadable {
 
     public void actionCreate(@NotNull Player p, Info info, @NotNull String message) {
         Util.ensureThread(false);
+        String permission = info.getShopType() == ShopType.BUYING ? "quickshop.create.buy" : "quickshop.create.sell";
+        if (!info.isBypassed() && !QuickShop.getPermissionManager().hasPermission(p, permission)) {
+            plugin.text().of(p, "no-permission").send();
+            return;
+        }
         if (plugin.getEconomy() == null) {
             MsgUtil.sendDirectMessage(p, "Error: Economy system not loaded, type /qs main command to get details.");
             return;

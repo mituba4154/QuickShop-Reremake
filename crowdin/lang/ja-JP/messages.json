@@ -3,7 +3,13 @@
     "amount": "数量（最大 {0}）",
     "buy": "購入する",
     "sell": "売却する",
-    "invalid-amount": "1 以上の整数を入力してください。"
+    "invalid-amount": "1 以上の整数を入力してください。",
+    "all": "まとめて取引",
+    "create": "ショップを作成",
+    "create-selling": "販売ショップを作成",
+    "create-buying": "買取ショップを作成",
+    "price": "価格",
+    "invalid-price": "価格には 0 以上の有限な数値を入力してください。"
   },
   "_comment": "翻訳者さんこんにちは！Githubから、もしくはコードソースから編集している場合は、https://crowdin.com/project/quickshop-reremakeにアクセスしてください。",
   "file-test": "これはテスト用のファイルです。私たちはこれを使って、messages.jsonは壊れていないかをチェックします。ここに好きなイースターエッグを挿入してもいいですよ:)",

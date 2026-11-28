@@ -671,7 +671,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     public final void onDisable() {
         getLogger().info("QuickShop is finishing remaining work, this may need a while...");
         if (getServer().getPluginManager().isPluginEnabled("NegiLib")) {
-            NegiShopInventory.closeTradeSessions();
+            NegiShopInventory.closeSessions();
         }
         if (this.integrationHelper != null) {
             this.integrationHelper.callIntegrationsUnload(IntegrateStage.onUnloadBegin);
