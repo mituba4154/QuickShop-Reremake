@@ -19,6 +19,7 @@
 
 package org.maxgamer.quickshop.localization.game.game.distributions;
 
+import org.bukkit.Bukkit;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.gson.JsonElement;
@@ -33,7 +34,6 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.localization.game.game.distributions.bean.GameManifest;
 import org.maxgamer.quickshop.localization.game.game.distributions.bean.VersionManifest;
 import org.maxgamer.quickshop.util.JsonUtil;
-import org.maxgamer.quickshop.util.ReflectFactory;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.mojangapi.MojangApiMirror;
 
@@ -98,7 +98,7 @@ public class MojangDistribution {
         if (versionManifest == null) {
             return Collections.emptyList();
         }
-        GameManifest gameManifest = getGameManifest(versionManifest, ReflectFactory.getServerVersion());
+        GameManifest gameManifest = getGameManifest(versionManifest, Bukkit.getMinecraftVersion());
         if (gameManifest == null) {
             return Collections.emptyList();
         }

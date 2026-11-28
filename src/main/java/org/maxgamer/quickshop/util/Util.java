@@ -521,14 +521,12 @@ public class Util {
 
     @NotNull
     public static BaseComponent[] getTranslateComponentForItem(ItemStack stack) {
-        String result = ReflectFactory.getMaterialMinecraftNamespacedKey(stack.getType());
-        return result == null ? fromLegacyText(getItemStackName(stack)) : new BaseComponent[]{new TranslatableComponent(result)};
+        return new BaseComponent[]{new TranslatableComponent(stack.getTranslationKey())};
     }
 
     @NotNull
     public static BaseComponent[] getTranslateComponentForMaterial(Material material) {
-        String result = ReflectFactory.getMaterialMinecraftNamespacedKey(material);
-        return result == null ? fromLegacyText(MsgUtil.getItemi18n(material.name())) : new BaseComponent[]{new TranslatableComponent(result)};
+        return new BaseComponent[]{new TranslatableComponent(material.getTranslationKey())};
     }
 
     @Nullable

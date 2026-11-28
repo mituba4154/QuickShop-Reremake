@@ -19,6 +19,7 @@
 
 package org.maxgamer.quickshop.localization.game.game;
 
+import org.bukkit.Bukkit;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import lombok.Getter;
@@ -35,7 +36,6 @@ import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.util.JsonUtil;
 import org.maxgamer.quickshop.util.MsgUtil;
-import org.maxgamer.quickshop.util.ReflectFactory;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.mojangapi.MojangAPI;
 import org.maxgamer.quickshop.util.mojangapi.MojangApiBmclApiMirror;
@@ -285,7 +285,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                         try (FileInputStream cacheFileInputSteam = new FileInputStream(cachedFile)) {
                             if (DigestUtils.sha1Hex(cacheFileInputSteam).equals(cacheSha1)) { //Check if file broken
                                 Util.debugLog("MojangAPI in-game translation digest check passed.");
-                                if (cacheVersion.equals(ReflectFactory.getServerVersion())) {
+                                if (cacheVersion.equals(Bukkit.getMinecraftVersion())) {
                                     isLatest = true;
                                     try (FileReader reader = new FileReader(cachedFile)) {
                                         return Optional.of(JsonUtil.readObject(reader)); //We doesn't need to update it
@@ -305,7 +305,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
 
                 //Download new things from Mojang launcher meta site
                 MojangAPI mojangAPI = new MojangAPI(mirror);
-                MojangAPI.AssetsAPI assetsAPI = mojangAPI.getAssetsAPI(ReflectFactory.getServerVersion());
+                MojangAPI.AssetsAPI assetsAPI = mojangAPI.getAssetsAPI(Bukkit.getMinecraftVersion());
                 if (!assetsAPI.isAvailable()) { //This version no meta can be found, bug?
                     Util.debugLog("AssetsAPI returns not available, This may caused by Mojang servers down or connection issue.");
                     plugin.getLogger().warning("Failed to update game assets from MojangAPI server, This may caused by Mojang servers down, connection issue or invalid language code.");
@@ -371,7 +371,7 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                 }
 
                 //Save the caches
-                yamlConfiguration.set("ver", ReflectFactory.getServerVersion());
+                yamlConfiguration.set("ver", Bukkit.getMinecraftVersion());
                 yamlConfiguration.set("sha1", langHash);
                 yamlConfiguration.set("lang", languageCode);
                 yamlConfiguration.save(cacheFile);

@@ -20,6 +20,9 @@
 package org.maxgamer.quickshop.chat.platform.minedown;
 
 import lombok.AllArgsConstructor;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
 import net.md_5.bungee.api.chat.ComponentBuilder;
@@ -39,11 +42,9 @@ import org.maxgamer.quickshop.api.chat.QuickComponent;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.chat.QuickComponentImpl;
 import org.maxgamer.quickshop.util.MsgUtil;
-import org.maxgamer.quickshop.util.ReflectFactory;
 import org.maxgamer.quickshop.util.TextSplitter;
 import org.maxgamer.quickshop.util.Util;
 
-import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,6 +61,10 @@ import java.util.logging.Level;
  */
 @AllArgsConstructor
 public class BungeeQuickChat implements QuickChat {
+    private static final int MAX_CHAT_BYTES = 32767;
+    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
+    private static final GsonComponentSerializer GSON = GsonComponentSerializer.gson();
+
     private final QuickShop plugin;
     private final String[] indexStrCache = {"{0}", "{1}", "{2}", "{3}", "{4}", "{5}", "{6}", "{7}", "{8}", "{9}"};
 
@@ -97,6 +102,10 @@ public class BungeeQuickChat implements QuickChat {
         if (component == null) {
             return;
         }
+        if (component.get() instanceof Component adventure) {
+            receiver.sendMessage(adventure);
+            return;
+        }
         if (component.get() instanceof BaseComponent[]) {
             receiver.spigot().sendMessage((BaseComponent[]) component.get());
             return;
@@ -119,134 +128,61 @@ public class BungeeQuickChat implements QuickChat {
 
     @Override
     public void sendItemHologramChat(@NotNull Player player, @NotNull String text, @NotNull ItemStack itemStack) {
-        sendItemHologramChat(player, text, itemStack, false);
-    }
-
-    private BungeeComponentBuilder appendItemHoloChat(@Nullable String itemJson, @NotNull String message) {
-        BungeeComponentBuilder builder = new BungeeComponentBuilder();
-        TextSplitter.SpilledString spilledString = TextSplitter.deBakeItem(message);
-        if (itemJson == null) {
-            if (spilledString == null) {
-                builder.appendLegacy(message);
-            } else {
-                builder.appendLegacyAndItem(spilledString.getLeft()
-                        , spilledString.getComponents()
-                        , spilledString.getRight());
-            }
-        } else {
-            HoverEvent itemHoverEvent = new HoverEvent(HoverEvent.Action.SHOW_ITEM, new ComponentBuilder(itemJson).create());
-            if (spilledString == null) {
-                builder.event(itemHoverEvent);
-                builder.appendLegacy(message);
-                //Dummy for not included hover event
-                builder.append(new TextComponent());
-                builder.event((HoverEvent) null);
-            } else {
-                //Only show item on item name side
-                for (BaseComponent component : spilledString.getComponents()) {
-                    component.setHoverEvent(itemHoverEvent);
-                }
-                builder.appendLegacyAndItem(spilledString.getLeft()
-                        , spilledString.getComponents()
-                        , spilledString.getRight());
-            }
-        }
-        return builder;
-    }
-
-    private void sendItemHologramChat(@NotNull Player player, @NotNull String text, @NotNull ItemStack itemStack, boolean skipItemHoloChat) {
-        TextComponent errorComponent = new TextComponent(plugin.text().of(player, "menu.item-holochat-error").forLocale());
-        try {
-            BungeeComponentBuilder builder;
-            if (skipItemHoloChat) {
-                builder = appendItemHoloChat(null, text);
-            } else {
-                builder = appendItemHoloChat(ReflectFactory.convertBukkitItemStackToJson(itemStack), text);
-            }
-            BaseComponent[] result = builder.create();
-            String resultStr = ComponentSerializer.toString(result);
-            Util.debugLog("Sending debug: " + resultStr);
-            //The limit in vanilla server is 32767
-            if (resultStr.getBytes(StandardCharsets.UTF_8).length > 32767) {
-                if (skipItemHoloChat) {
-                    //If still too large after skipItemHoloChat, just send the error message
-                    plugin.text().of(player, "menu.item-holochat-data-too-large").send();
-                } else {
-                    sendItemHologramChat(player, text, itemStack, true);
-                }
-            } else {
-                player.spigot().sendMessage(result);
-            }
-        } catch (InvocationTargetException | IllegalAccessException | NoSuchMethodException |
-                 InstantiationException e) {
-            plugin.getLogger().log(Level.WARNING, "Failed to process chat component", e);
-            player.spigot().sendMessage(errorComponent);
-        }
+        player.sendMessage(renderItemChat(player, text, itemStack, Component.empty()));
     }
 
     @Override
-    public @NotNull QuickComponent getItemHologramChat(@NotNull Shop shop, @NotNull ItemStack itemStack, @NotNull Player player, @NotNull String message) {
-        return getItemHologramChat(shop, itemStack, player, message, false);
-    }
-
-    private @NotNull QuickComponent getItemHologramChat(@NotNull Shop shop, @NotNull ItemStack itemStack, @NotNull Player player, @NotNull String message, boolean skipItemHoloChat) {
-        TextComponent errorComponent = new TextComponent(plugin.text().of(player, "menu.item-holochat-error").forLocale());
-        try {
-            BungeeComponentBuilder builder;
-            if (skipItemHoloChat) {
-                builder = appendItemHoloChat(null, message);
-            } else {
-                builder = appendItemHoloChat(ReflectFactory.convertBukkitItemStackToJson(itemStack), message);
-            }
-            if (QuickShop.getPermissionManager().hasPermission(player, "quickshop.preview")) {
-                //Skip the previous component, avoid it was applied with click event
-                builder.append(" ");
-                builder.event(new ClickEvent(
-                        ClickEvent.Action.RUN_COMMAND,
-                        MsgUtil.fillArgs(
-                                "/qs silentpreview {0}",
-                                shop.getRuntimeRandomUniqueId().toString())));
-                builder.appendLegacy(plugin.text().of(player, "menu.preview").forLocale());
-
-            }
-            BaseComponent[] result = builder.create();
-            //The limit in vanilla server is 32767
-            if (ComponentSerializer.toString(result).getBytes(StandardCharsets.UTF_8).length > 32767) {
-                if (skipItemHoloChat) {
-                    //If still too large after skipItemHoloChat, just send the error message
-                    return new QuickComponentImpl(plugin.text().of(player, "menu.item-holochat-data-too-large").forLocale());
-                } else {
-                    return getItemHologramChat(shop, itemStack, player, message, true);
-                }
-            } else {
-                return new QuickComponentImpl(result);
-            }
-        } catch (Exception t) {
-            plugin.getLogger().log(Level.WARNING, "Failed to process chat component", t);
-            return new QuickComponentImpl(errorComponent);
+    public @NotNull QuickComponent getItemHologramChat(@NotNull Shop shop, @NotNull ItemStack itemStack,
+                                                       @NotNull Player player, @NotNull String message) {
+        Component preview = Component.empty();
+        if (QuickShop.getPermissionManager().hasPermission(player, "quickshop.preview")) {
+            preview = Component.space().append(LEGACY.deserialize(plugin.text().of(player, "menu.preview").forLocale())
+                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/qs silentpreview " + shop.getRuntimeRandomUniqueId())));
         }
+        return new QuickComponentImpl(renderItemChat(player, message, itemStack, preview));
     }
 
     @Override
     public @NotNull QuickComponent getItemTextComponent(@NotNull Player player, @NotNull ItemStack itemStack, @NotNull String normalText) {
-        TextComponent errorComponent = new TextComponent(plugin.text().of(player, "menu.item-holochat-error").forLocale());
+        String preview = plugin.text().of(player, "menu.preview").forLocale();
+        return new QuickComponentImpl(renderItemChat(player, normalText + " " + preview, itemStack, Component.empty()));
+    }
 
-        String json;
+    private Component renderItemChat(Player player, String message, ItemStack item, Component suffix) {
         try {
-            json = ReflectFactory.convertBukkitItemStackToJson(itemStack);
-        } catch (Exception throwable) {
-            plugin.getLogger().log(Level.SEVERE, "Failed to saving item to json for holochat", throwable);
-            return new QuickComponentImpl(errorComponent);
+            Component formatted = itemMessage(message, item).append(suffix);
+            if (fitsInChat(formatted)) {
+                return formatted;
+            }
+            Component withoutHover = itemMessage(message, null).append(suffix);
+            if (fitsInChat(withoutHover)) {
+                return withoutHover;
+            }
+            return LEGACY.deserialize(plugin.text().of(player, "menu.item-holochat-data-too-large").forLocale());
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.WARNING, "Failed to process item chat component", exception);
+            return LEGACY.deserialize(plugin.text().of(player, "menu.item-holochat-error").forLocale());
         }
-        if (json == null) {
-            return new QuickComponentImpl(errorComponent);
+    }
+
+    private Component itemMessage(String message, @Nullable ItemStack hoverItem) {
+        TextSplitter.SpilledString spilled = TextSplitter.deBakeItem(message);
+        if (spilled == null) {
+            Component content = LEGACY.deserialize(message);
+            return hoverItem == null || hoverItem.getType().isAir() ? content : content.hoverEvent(hoverItem.asHoverEvent());
         }
+        Component name = GSON.deserialize(ComponentSerializer.toString(spilled.getComponents()));
+        if (hoverItem != null && !hoverItem.getType().isAir()) {
+            name = name.hoverEvent(hoverItem.asHoverEvent());
+        }
+        String placeholder = UUID.randomUUID().toString();
+        Component replacement = name;
+        return LEGACY.deserialize(spilled.getLeft() + placeholder + spilled.getRight())
+                .replaceText(builder -> builder.matchLiteral(placeholder).replacement(replacement).once());
+    }
 
-        TextComponent component = new TextComponent(normalText + " " + plugin.text().of(player, "menu.preview").forLocale());
-        ComponentBuilder cBuilder = new ComponentBuilder(json);
-        component.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM, cBuilder.create()));
-        return new QuickComponentImpl(component);
-
+    private boolean fitsInChat(Component message) {
+        return GSON.serialize(message).getBytes(StandardCharsets.UTF_8).length <= MAX_CHAT_BYTES;
     }
 
     public String getIndexStr(int index) {

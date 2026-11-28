@@ -108,7 +108,6 @@ import org.maxgamer.quickshop.util.JsonUtil;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.PermissionChecker;
 import org.maxgamer.quickshop.util.PlayerFinder;
-import org.maxgamer.quickshop.util.ReflectFactory;
 import org.maxgamer.quickshop.util.Timer;
 import org.maxgamer.quickshop.util.Util;
 import org.maxgamer.quickshop.util.compatibility.SimpleCompatibilityManager;
@@ -149,6 +148,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -2142,10 +2142,6 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
         if (getConfig().isSet("shop.shop")) {
             getConfig().set("shop.shop", null);
         }
-        if (getConfig().getInt("matcher.work-type") != 0 && GameVersion.get(ReflectFactory.getServerVersion()).name().contains("1_16")) {
-            getLogger().warning("You are not using QS Matcher, it may meeting item comparing issue mentioned there: https://hub.spigotmc.org/jira/browse/SPIGOT-5063");
-        }
-
         try (InputStreamReader buildInConfigReader = new InputStreamReader(new BufferedInputStream(Objects.requireNonNull(getResource("config.yml"))), StandardCharsets.UTF_8)) {
             if (new ConfigurationFixer(this, new File(getDataFolder(), "config.yml"), getConfig(), YamlConfiguration.loadConfiguration(buildInConfigReader)).fix()) {
                 reloadConfiguration();
@@ -2214,15 +2210,20 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
             getLogger().warning("Failed to get QuickShop PluginCommand instance.");
             return;
         }
-        List<String> aliases = quickShopCommand.getAliases();
-        aliases.addAll(customCommands);
-        quickShopCommand.setAliases(aliases);
-        try {
-            ReflectFactory.getCommandMap().register("qs", quickShopCommand);
-            ReflectFactory.syncCommands();
-        } catch (Exception e) {
-            getLogger().log(Level.WARNING, "Failed to register command aliases", e);
-            return;
+        Map<String, org.bukkit.command.Command> commands = Bukkit.getCommandMap().getKnownCommands();
+        for (String name : customCommands) {
+            String alias = name.trim().toLowerCase(Locale.ROOT);
+            if (alias.isEmpty() || alias.chars().anyMatch(Character::isWhitespace)) {
+                getLogger().warning("Ignoring invalid QuickShop command alias: " + name);
+                continue;
+            }
+            org.bukkit.command.Command existing = commands.putIfAbsent(alias, quickShopCommand);
+            if (existing != null && existing != quickShopCommand) {
+                getLogger().warning("QuickShop command alias is already in use: " + alias);
+            }
+        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.getScheduler().run(this, task -> player.updateCommands(), null);
         }
         Util.debugLog("Command alias successfully registered.");
     }
@@ -2284,7 +2285,7 @@ public class QuickShop extends JavaPlugin implements QuickShopAPI {
     @Override
     public GameVersion getGameVersion() {
         if (gameVersion == null) {
-            gameVersion = GameVersion.get(ReflectFactory.getNMSVersion());
+            gameVersion = GameVersion.get(Bukkit.getMinecraftVersion());
         }
         return this.gameVersion;
     }

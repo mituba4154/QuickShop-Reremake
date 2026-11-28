@@ -28,7 +28,6 @@ import org.maxgamer.quickshop.api.shop.AbstractDisplayItem;
 import org.maxgamer.quickshop.shop.VirtualDisplayItem;
 import org.maxgamer.quickshop.util.JsonUtil;
 import org.maxgamer.quickshop.util.MsgUtil;
-import org.maxgamer.quickshop.util.ReflectFactory;
 import org.maxgamer.quickshop.util.Util;
 
 import java.io.IOException;
@@ -274,27 +273,6 @@ public final class EnvironmentChecker {
             return new ResultContainer(CheckResult.WARNING, "Unsupported outdated JRE version detected.");
         }
         return new ResultContainer(CheckResult.PASSED, "Java is up-to-date: " + System.getProperty("java.version"));
-    }
-
-    @EnvCheckEntry(name = "Spigot Based Server Test", priority = 2)
-    public ResultContainer spigotBasedServer() {
-        ResultContainer success = new ResultContainer(CheckResult.PASSED, "Server");
-        ResultContainer failed = new ResultContainer(CheckResult.STOP_WORKING, "Server must be Spigot based, Don't use CraftBukkit!");
-        try {
-            //API test
-            try {
-                plugin.getServer().spigot();
-                String nmsVersion = ReflectFactory.getNMSVersion();
-                plugin.getLogger().info("Running QuickShop-" + QuickShop.getFork() + " on NMS version " + nmsVersion + " For Minecraft version " + ReflectFactory.getServerVersion());
-            } catch (Throwable e) {
-                return failed;
-            }
-            return success;
-        } catch (Exception e) {
-            plugin.getLogger().log(Level.WARNING, "Failed to check Spigot API!" + plugin.getServer().getBukkitVersion() + " may not be Spigot based.");
-            return failed;
-        }
-
     }
 
     @EnvCheckEntry(name = "Old QuickShop Test", priority = 3)
