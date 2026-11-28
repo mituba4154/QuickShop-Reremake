@@ -56,17 +56,12 @@ body:
       placeholder: 'When I used Quickshop did ... happen.'
     validations:
       required: true
-  - type: 'input'
+  - type: 'textarea'
     attributes:
-      label: '`/qs paste` URL'
+      label: 'QuickShop diagnostic report'
       description: |-
-        Please execute `/qs paste` in-game or `qs paste` in your server console.
-        The plugin will generate a URL that you can then post in the field below.
-
-        If you can't create a paste, should you upload other files such as the `latest.log` file to https://paste.helpch.at and share the URL.
-
-        If QuickShop is unable to generate a Paste will it create a file under `plugins/QuickShop/`
-      placeholder: 'https://paste.helpch.at/...'
+        Run `/qs paste` to save a local diagnostic report under `plugins/QuickShop/paste/`.
+        Review the report before attaching it to this issue.
     validations:
       required: true
   - type: 'input'

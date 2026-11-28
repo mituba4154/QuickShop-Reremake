@@ -217,7 +217,7 @@ permissions:
     description: Allows the use of the /qs fetchmessage command to manually fetch shop messages from the database. Will not effect auto fetch if turned on...
     default: true
   quickshop.paste:
-    description: Allows the use of the /qs paste command to upload server information to Pastebin. !WARNING! This will upload your data and may leak your server configuration and other sensitive information.
+    description: Allows the use of /qs paste to save a local diagnostic report.
     default: op
   quickshop.preview:
     description: Permission to preview item using a GUI.

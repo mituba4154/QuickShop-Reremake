@@ -23,10 +23,8 @@ import com.google.common.cache.CacheStats;
 import lombok.AllArgsConstructor;
 import lombok.SneakyThrows;
 import org.bukkit.World;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.database.WarpedResultSet;
 import org.maxgamer.quickshop.api.economy.AbstractEconomy;
@@ -35,17 +33,13 @@ import org.maxgamer.quickshop.economy.Economy_Vault;
 import org.maxgamer.quickshop.util.MsgUtil;
 import org.maxgamer.quickshop.util.Util;
 
-import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 
 /**
- * A util to generate a paste report and upload it to EngineHub/Ubuntu Paste
+ * Generates a local diagnostic report.
  */
 @AllArgsConstructor
 public class Paste {
@@ -77,7 +71,6 @@ public class Paste {
         finalReport.append("\tBuild URL: ").append(plugin.getBuildInfo().getBuildUrl()).append("\n");
         finalReport.append("\tBuild Tag: ").append(plugin.getBuildInfo().getBuildTag()).append("\n");
         finalReport.append("\tChat System: ").append("Hardcoded Adventure").append("\n");
-        finalReport.append("\tServer ID: ").append(plugin.getServerUniqueID()).append("\n");
         finalReport
                 .append("\tOpenInv Hook: ")
                 .append(plugin.getOpenInvPlugin() == null ? "Disabled" : "Enabled")
@@ -128,13 +121,7 @@ public class Paste {
         }
         finalReport.append("\tJava: ").append(System.getProperty("java.version")).append("\n");
         RuntimeMXBean runtimeMxBean = ManagementFactory.getRuntimeMXBean();
-        List<String> arguments = runtimeMxBean.getInputArguments();
-        finalReport.append("\tInput Args: ").append(Util.list2String(arguments)).append("\n");
         finalReport.append("\tVM Name: ").append(runtimeMxBean.getVmName()).append("\n");
-        Map<String, String> sys = runtimeMxBean.getSystemProperties();
-        List<String> sysData = new ArrayList<>();
-        sys.keySet().forEach(key -> sysData.add(key + "=" + sys.get(key)));
-        finalReport.append("\tSystem Properties: ").append(Util.list2String(sysData)).append("\n");
         finalReport
                 .append("\tPlayers: ")
                 .append(plugin.getServer().getOnlinePlayers().size())
@@ -143,7 +130,6 @@ public class Paste {
                 .append("\n");
         finalReport.append("\tOnlineMode: ").append(plugin.getServer().getOnlineMode()).append("\n");
         finalReport.append("\tBukkitVersion: ").append(plugin.getServer().getVersion()).append("\n");
-        finalReport.append("\tWorldContainer: ").append(plugin.getServer().getWorldContainer()).append("\n");
         List<String> modules = new ArrayList<>();
         plugin.getIntegrationHelper().getIntegrations().forEach(m -> modules.add(m.getName()));
         finalReport.append("\tLoaded Integrations: ").append(Util.list2String(modules)).append("\n");
@@ -240,210 +226,6 @@ public class Paste {
         }
 
         finalReport.append("================================================\n");
-        finalReport.append("Configurations:\n");
-        try {
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tconfig.yml:\n");
-            finalReport.append("\t\t\n");
-            String config = new String(
-                    Objects.requireNonNull(
-                            Util.inputStream2ByteArray(plugin.getDataFolder() + "/config.yml")),
-                    StandardCharsets.UTF_8);
-            // Process the data to protect passwords.
-            try {
-                ConfigurationSection configurationSection =
-                        plugin.getConfig().getConfigurationSection("database");
-                config =
-                        config.replaceAll(
-                                Objects.requireNonNull(
-                                        Objects.requireNonNull(configurationSection).getString("user")),
-                                "[PROTECTED]");
-                config =
-                        config.replace(
-                                Objects.requireNonNull(configurationSection.getString("password")), "[PROTECTED]");
-                config =
-                        config.replace(
-                                Objects.requireNonNull(configurationSection.getString("host")), "[PROTECTED]");
-                config =
-                        config.replace(
-                                Objects.requireNonNull(configurationSection.getString("port")), "[PROTECTED]");
-                config =
-                        config.replace(
-                                Objects.requireNonNull(configurationSection.getString("database")), "[PROTECTED]");
-            } catch (Exception tg) {
-                // Ignore
-            }
-            finalReport.append(config)
-                    .append("\n");
-//            finalReport.append("\t*********************************\n");
-//            finalReport.append("\tmessages.json:\n");
-//            finalReport
-//                    .append("\t\t\n")
-//                    .append(
-//                            new String(
-//                                    Objects.requireNonNull(
-//                                            Util.inputStream2ByteArray(plugin.getDataFolder() + "/messages.json")),
-//                                    StandardCharsets.UTF_8))
-//                    .append("\n");
-
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\titemi18n.yml:\n");
-            finalReport
-                    .append("\t\t\n")
-                    .append(
-                            new String(
-                                    Objects.requireNonNull(
-                                            Util.inputStream2ByteArray(
-                                                    new File(plugin.getDataFolder(), "itemi18n.yml").getPath())),
-                                    StandardCharsets.UTF_8))
-                    .append("\n");
-
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tenchi18n.yml:\n");
-            finalReport
-                    .append("\t\t\n")
-                    .append(
-                            new String(
-                                    Objects.requireNonNull(
-                                            Util.inputStream2ByteArray(
-                                                    new File(plugin.getDataFolder(), "enchi18n.yml").getPath())),
-                                    StandardCharsets.UTF_8))
-                    .append("\n");
-
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tpotioni18n.yml:\n");
-            finalReport
-                    .append("\t\t\n")
-                    .append(
-                            new String(
-                                    Objects.requireNonNull(
-                                            Util.inputStream2ByteArray(
-                                                    new File(plugin.getDataFolder(), "potioni18n.yml").getPath())),
-                                    StandardCharsets.UTF_8))
-                    .append("\n");
-
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tInternal Debug Log:\n");
-            finalReport
-                    .append("\t\t\n")
-                    .append(Util.list2String(Util.getDebugLogs()).replaceAll(",", "\n"))
-                    .append("\n");
-            try {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tbukkit.yml:\n");
-                finalReport
-                        .append("\t\t\n")
-                        .append(
-                                new String(
-                                        Objects.requireNonNull(
-                                                Util.inputStream2ByteArray(
-                                                        new File(new File("."), "bukkit.yml").getPath())),
-                                        StandardCharsets.UTF_8))
-                        .append("\n");
-
-            } catch (Exception th) {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tbukkit.yml:\n");
-                finalReport.append("\t\t\n").append("Read failed.").append("\n");
-
-            }
-            try {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tspigot.yml:\n");
-                finalReport
-                        .append("\t\t\n")
-                        .append(
-                                new String(
-                                        Objects.requireNonNull(
-                                                Util.inputStream2ByteArray(
-                                                        new File(new File("."), "spigot.yml").getPath())),
-                                        StandardCharsets.UTF_8))
-                        .append("\n");
-            } catch (Exception th) {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tspigot.yml:\n");
-                finalReport.append("\t\t\n").append("Read failed.").append("\n");
-            }
-            try {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tpaper.yml:\n");
-                finalReport
-                        .append("\t\t\n")
-                        .append(
-                                new String(
-                                        Objects.requireNonNull(
-                                                Util.inputStream2ByteArray(new File(new File("."), "paper.yml").getPath())),
-                                        StandardCharsets.UTF_8).replaceAll("secret:.*", "secret: [PROTECTED]"))
-                        .append("\n");
-            } catch (Exception th) {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tpaper.yml:\n");
-                finalReport.append("\t\t\n").append("Read failed.").append("\n");
-            }
-//            try {
-//                finalReport.append("\t*********************************\n");
-//                finalReport.append("\ttuinity.yml:\n");
-//                finalReport
-//                        .append("\t\t\n")
-//                        .append(
-//                                new String(
-//                                        Objects.requireNonNull(
-//                                                Util.inputStream2ByteArray(new File(new File("."), "tuinity.yml").getPath())),
-//                                        StandardCharsets.UTF_8))
-//                        .append("\n");
-//            } catch (Exception th) {
-//                finalReport.append("\t*********************************\n");
-//                finalReport.append("\ttuinity.yml:\n");
-//                finalReport.append("\t\t\n").append("Read failed.").append("\n");
-//            }
-            try {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tpurpur.yml:\n");
-                finalReport
-                        .append("\t\t\n")
-                        .append(
-                                new String(
-                                        Objects.requireNonNull(
-                                                Util.inputStream2ByteArray(new File(new File("."), "purpur.yml").getPath())),
-                                        StandardCharsets.UTF_8))
-                        .append("\n");
-            } catch (Exception th) {
-                finalReport.append("\t*********************************\n");
-                finalReport.append("\tpurpur.yml:\n");
-                finalReport.append("\t\t\n").append("Read failed.").append("\n");
-            }
-        } catch (Exception ignored) {
-            finalReport.append("\tFailed to get data\n");
-        }
-        try {
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tairplane.yml:\n");
-            finalReport
-                    .append("\t\t\n")
-                    .append(
-                            new String(
-                                    Objects.requireNonNull(
-                                            Util.inputStream2ByteArray(new File(new File("."), "airplane.yml").getPath())),
-                                    StandardCharsets.UTF_8))
-                    .append("\n");
-        } catch (Exception th) {
-            finalReport.append("\t*********************************\n");
-            finalReport.append("\tairplane.yml:\n");
-            finalReport.append("\t\t\n").append("Read failed.").append("\n");
-        }
-        finalReport.append("================================================\n");
-        finalReport.append("Shops in DB:\n");
-        plugin
-                .getShopLoader()
-                .getOriginShopsInDatabase()
-                .forEach(
-                        (shopDatabaseInfoOrigin ->
-                                finalReport.append("\t").append(shopDatabaseInfoOrigin).append("\n")));
-        finalReport
-                .append("Total: ")
-                .append(plugin.getShopLoader().getOriginShopsInDatabase().size())
-                .append("\n");
-        finalReport.append("================================================\n");
         int totalDB = 0;
 
         try (WarpedResultSet warpRS = plugin.getDatabaseHelper().selectAllShops()) {
@@ -469,84 +251,4 @@ public class Paste {
         return finalReport.toString();
     }
 
-    @Nullable
-    public String paste(@NotNull String content) {
-        PasteInterface paster;
-        try {
-            paster = new HelpChatPastebinPaster();
-            return paster.pasteTheText(content);
-        } catch (Exception ex) {
-            Util.debugLog(ex.getMessage());
-        }
-        try {
-            // Lucko Pastebin
-            paster = new LuckoPastebinPaster();
-            return paster.pasteTheText(content);
-        } catch (Exception ex) {
-            Util.debugLog(ex.getMessage());
-        }
-        try {
-            // Pastebin
-            paster = new PastebinPaster();
-            return paster.pasteTheText(content);
-        } catch (Exception ex) {
-            Util.debugLog(ex.getMessage());
-        }
-        try {
-            // Ubuntu Pastebin
-            paster = new UbuntuPaster();
-            return paster.pasteTheText(content);
-        } catch (Exception ex) {
-            Util.debugLog(ex.getMessage());
-        }
-        return null;
-    }
-
-
-    @Nullable
-    public String paste(@NotNull String content, PasteType type) {
-        PasteInterface paster;
-        switch (type) {
-            case PASTEBIN:
-                try {
-                    // EngineHub Pastebin
-                    paster = new PastebinPaster();
-                    return paster.pasteTheText(content);
-                } catch (Exception ignore) {
-                }
-                break;
-            case HELPCHAT:
-                try {
-                    // Ubuntu Pastebin
-                    paster = new HelpChatPastebinPaster();
-                    return paster.pasteTheText(content);
-                } catch (Exception ignore) {
-                }
-                break;
-            case LUCKO:
-                try {
-                    // Lucko Pastebin
-                    paster = new LuckoPastebinPaster();
-                    return paster.pasteTheText(content);
-                } catch (Exception ignore) {
-                }
-                break;
-            default:
-                try {
-                    // Ubuntu Pastebin
-                    paster = new UbuntuPaster();
-                    return paster.pasteTheText(content);
-                } catch (Exception ignore) {
-                }
-                break;
-        }
-        return null;
-    }
-
-    public enum PasteType {
-        LUCKO,
-        PASTEBIN,
-        UBUNTU,
-        HELPCHAT
-    }
 }
