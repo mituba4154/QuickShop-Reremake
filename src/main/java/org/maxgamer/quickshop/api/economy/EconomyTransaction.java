@@ -60,7 +60,9 @@ public class EconomyTransaction {
     @JsonUtil.Hidden
     private final QuickShop plugin = QuickShop.getInstance();
     @Getter
-    private TransactionSteps steps; //For rollback
+    private volatile TransactionSteps steps;
+    private boolean withdrawalRefunded;
+    private boolean depositReclaimed;
     @Nullable
     @Getter
     private String lastError = null;
@@ -80,6 +82,12 @@ public class EconomyTransaction {
 
     @Builder
     public EconomyTransaction(@Nullable UUID from, @Nullable UUID to, double amount, double taxModifier, @Nullable Trader taxAccount, EconomyCore core, boolean allowLoan, @NotNull World world, @Nullable String currency) {
+        if (!Double.isFinite(amount) || amount < 0) {
+            throw new IllegalArgumentException("Transaction amount must be finite and non-negative");
+        }
+        if (!Double.isFinite(taxModifier) || taxModifier < 0 || taxModifier >= 1) {
+            throw new IllegalArgumentException("Tax must be in [0, 1)");
+        }
         this.from = from;
         this.to = to;
         this.core = core == null ? QuickShop.getInstance().getEconomy() : core;
@@ -124,7 +132,10 @@ public class EconomyTransaction {
      *
      * @return The transaction success.
      */
-    public boolean failSafeCommit() {
+    public synchronized boolean failSafeCommit() {
+        if (steps != TransactionSteps.WAIT) {
+            return false;
+        }
         Util.debugLog("Transaction begin: FailSafe Commit --> " + from + " => " + to + "; Amount: " + amount + ", EconomyCore: " + core.getName());
         boolean result = commit();
         if (!result) {
@@ -161,7 +172,10 @@ public class EconomyTransaction {
      * @param callback The result callback
      * @return The transaction success.
      */
-    public boolean commit(@NotNull TransactionCallback callback) {
+    public synchronized boolean commit(@NotNull TransactionCallback callback) {
+        if (steps != TransactionSteps.WAIT) {
+            return false;
+        }
         Util.debugLog("Transaction begin: Regular Commit --> " + from + " => " + to + "; Amount: " + amount + " Total(include tax): " + actualAmount + " Tax: " + tax + ", EconomyCore: " + core.getName());
         steps = TransactionSteps.CHECK;
         if (!callback.onCommit(this)) {
@@ -169,10 +183,13 @@ public class EconomyTransaction {
             return false;
         }
 
-        if (from != null && core.getBalance(from, world, currency) < amount && !allowLoan) {
-            this.lastError = "From hadn't enough money";
-            callback.onFailed(this);
-            return false;
+        if (from != null && !allowLoan) {
+            double balance = core.getBalance(from, world, currency);
+            if (!Double.isFinite(balance) || balance < amount) {
+                this.lastError = "Source account has insufficient or invalid balance";
+                callback.onFailed(this);
+                return false;
+            }
         }
         steps = TransactionSteps.WITHDRAW;
         if (from != null && !core.withdraw(from, amount, world, currency)) {
@@ -205,7 +222,7 @@ public class EconomyTransaction {
      */
     @SuppressWarnings("UnusedReturnValue")
     @NotNull
-    public List<RollbackSteps> rollback(boolean continueWhenFailed) {
+    public synchronized List<RollbackSteps> rollback(boolean continueWhenFailed) {
         List<RollbackSteps> rollbackSteps = new ArrayList<>(3);
         if (steps == TransactionSteps.CHECK) {
             return rollbackSteps; //We did nothing, just checks balance
@@ -213,20 +230,18 @@ public class EconomyTransaction {
         if (steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps; //We did nothing, because the trade failed so no anybody money changes.
         }
-        if (steps == TransactionSteps.DEPOSIT || steps == TransactionSteps.TAX) {
-            if (from != null && !core.deposit(from, amount, world, currency)) { //Rollback withdraw
-                if (!continueWhenFailed) {
-                    rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW);
-                    return rollbackSteps;
-                }
+        if (steps == TransactionSteps.TAX && to != null && !depositReclaimed) {
+            depositReclaimed = core.withdraw(to, actualAmount, world, currency);
+            rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT);
+            if (!depositReclaimed && !continueWhenFailed) {
+                return rollbackSteps;
             }
         }
-        if (steps == TransactionSteps.TAX) {
-            if (to != null && !core.withdraw(to, actualAmount, world, currency)) { //Rollback deposit
-                if (!continueWhenFailed) {
-                    rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT);
-                    return rollbackSteps;
-                }
+        if ((steps == TransactionSteps.DEPOSIT || steps == TransactionSteps.TAX) && from != null && !withdrawalRefunded) {
+            withdrawalRefunded = core.deposit(from, amount, world, currency);
+            rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW);
+            if (!withdrawalRefunded && !continueWhenFailed) {
+                return rollbackSteps;
             }
         }
 

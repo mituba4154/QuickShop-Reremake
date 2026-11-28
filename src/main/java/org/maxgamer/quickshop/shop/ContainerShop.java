@@ -346,11 +346,11 @@ public class ContainerShop implements Shop {
     public void buy(@NotNull UUID buyer, @NotNull Inventory buyerInventory,
                     @NotNull Location loc2Drop, int amount) {
         Util.ensureThread(false);
-        amount = amount * item.getAmount();
         if (amount < 0) {
-            this.sell(buyer, buyerInventory, loc2Drop, -amount);
+            this.sell(buyer, buyerInventory, loc2Drop, Math.negateExact(amount));
             return;
         }
+        amount = Math.multiplyExact(amount, item.getAmount());
         ItemStack[] contents = buyerInventory.getContents();
         if (this.isUnlimited() && !isAlwaysCountingContainer) {
             for (int i = 0; amount > 0 && i < contents.length; i++) {
@@ -688,11 +688,11 @@ public class ContainerShop implements Shop {
     public void sell(@NotNull UUID seller, @NotNull Inventory sellerInventory,
                      @NotNull Location loc2Drop, int amount) {
         Util.ensureThread(false);
-        amount = item.getAmount() * amount;
         if (amount < 0) {
-            this.buy(seller, sellerInventory, loc2Drop, -amount);
+            this.buy(seller, sellerInventory, loc2Drop, Math.negateExact(amount));
             return;
         }
+        amount = Math.multiplyExact(amount, item.getAmount());
         // Items to drop on floor
         ArrayList<ItemStack> floor = new ArrayList<>(5);
         int itemMaxStackSize = Util.getItemMaxStackSize(this.item.getType());
@@ -1123,6 +1123,9 @@ public class ContainerShop implements Shop {
     @Override
     public void setPrice(double price) {
         Util.ensureThread(false);
+        if (!Double.isFinite(price) || price < 0) {
+            throw new IllegalArgumentException("Shop price must be finite and non-negative");
+        }
         ShopPriceChangeEvent event = new ShopPriceChangeEvent(this, this.price, price);
         if (Util.fireCancellableEvent(event)) {
             Util.debugLog("A plugin cancelled the price change event.");

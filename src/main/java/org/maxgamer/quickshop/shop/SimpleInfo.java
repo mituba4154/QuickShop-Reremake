@@ -19,7 +19,6 @@
 
 package org.maxgamer.quickshop.shop;
 
-import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -31,19 +30,20 @@ import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.api.shop.ShopAction;
 import org.maxgamer.quickshop.api.shop.ShopType;
 
+import java.util.Objects;
+import java.util.UUID;
+
 /**
  * A class contains shop's infomations
  */
-@EqualsAndHashCode
 @ToString
 public class SimpleInfo implements Info {
     private final Block last;
     private final Location loc;
-    private final boolean dirty;
     private final boolean bypass;
     private ShopAction action;
     private ItemStack item;
-    private Shop shop;
+    private final TradeSnapshot trade;
     private String pendingCreateMessage;
 
     private ShopType shopType = ShopType.SELLING;
@@ -62,12 +62,9 @@ public class SimpleInfo implements Info {
         if (item != null) {
             this.item = item.clone();
         }
+        this.trade = shop == null ? null : new TradeSnapshot(shop);
         if (shop != null) {
-            this.shop = shop.clone();
-            this.dirty = shop.isDirty();
             this.shopType = shop.getShopType();
-        } else {
-            this.dirty = true;
         }
     }
 
@@ -81,14 +78,7 @@ public class SimpleInfo implements Info {
             @Nullable ItemStack item,
             @Nullable Block last,
             boolean bypass) {
-        this.loc = loc;
-        this.action = action;
-        this.last = last;
-        this.bypass = bypass;
-        if (item != null) {
-            this.item = item.clone();
-        }
-        this.dirty = true;
+        this(loc, action, item, last, null, bypass);
     }
 
     public void setShopType(ShopType shopType) {
@@ -151,28 +141,23 @@ public class SimpleInfo implements Info {
      */
     @Override
     public boolean hasChanged(@NotNull Shop shop) {
-        if (this.shop.isUnlimited() != shop.isUnlimited()) {
-            return true;
+        return trade == null || trade.shop != shop
+                || trade.unlimited != shop.isUnlimited()
+                || trade.counting != shop.isAlwaysCountingContainer()
+                || trade.type != shop.getShopType()
+                || !trade.owner.equals(shop.getOwner())
+                || trade.price != shop.getPrice()
+                || !Objects.equals(trade.currency, shop.getCurrency())
+                || trade.item.getAmount() != shop.getItem().getAmount()
+                || !shop.matches(trade.item);
+    }
+
+    private record TradeSnapshot(Shop shop, UUID owner, ShopType type, double price, String currency,
+                                 boolean unlimited, boolean counting, ItemStack item) {
+        TradeSnapshot(Shop shop) {
+            this(shop, shop.getOwner(), shop.getShopType(), shop.getPrice(), shop.getCurrency(),
+                    shop.isUnlimited(), shop.isAlwaysCountingContainer(), shop.getItem().clone());
         }
-        if (this.shop.isAlwaysCountingContainer() != shop.isAlwaysCountingContainer()) {
-            return true;
-        }
-        if (this.shop.getShopType() != shop.getShopType()) {
-            return true;
-        }
-        if (!this.shop.getOwner().equals(shop.getOwner())) {
-            return true;
-        }
-        if (this.shop.getPrice() != shop.getPrice()) {
-            return true;
-        }
-        if (!this.shop.getLocation().equals(shop.getLocation())) {
-            return true;
-        }
-        if (this.dirty != shop.isDirty()) {
-            return false;
-        }
-        return !this.shop.matches(shop.getItem());
     }
 
     @Override

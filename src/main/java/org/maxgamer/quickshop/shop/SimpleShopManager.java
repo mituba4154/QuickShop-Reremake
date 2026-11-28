@@ -710,6 +710,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         if (shopIsNotValid(buyer, info, shop)) {
             return;
         }
+        if (!isValidTradeAmount(amount, shop.getItem().getAmount())) {
+            plugin.text().of(buyer, amount < 1 ? "negative-amount" : "purchase-failed").send();
+            return;
+        }
         int space = shop.getRemainingSpace();
         if (space == -1) {
             space = 10000;
@@ -727,21 +731,24 @@ public class SimpleShopManager implements ShopManager, Reloadable {
                     MsgUtil.getTranslateText(shop.getItem())).send();
             return;
         }
-        if (amount < 1) {
-            // & Dumber
-            plugin.text().of(buyer, "negative-amount").send();
-            return;
-        }
 
         // Money handling
         // BUYING MODE  Shop Owner -> Player
         double taxModifier = getTax(shop, buyer);
         double total = CalculateUtil.multiply(amount, shop.getPrice());
+        if (!Double.isFinite(total) || !Double.isFinite(taxModifier) || taxModifier < 0 || taxModifier >= 1) {
+            plugin.text().of(buyer, "purchase-failed").send();
+            return;
+        }
         ShopPurchaseEvent e = new ShopPurchaseEvent(shop, buyer, buyerInventory, amount, total);
         if (Util.fireCancellableEvent(e)) {
             return; // Cancelled
         } else {
             total = e.getTotal(); // Allow addon to set it
+        }
+        if (!Double.isFinite(total) || total < 0) {
+            plugin.text().of(buyer, "purchase-failed").send();
+            return;
         }
         Trader taxAccount;
         if (shop.getTaxAccount() != null) {
@@ -849,7 +856,7 @@ public class SimpleShopManager implements ShopManager, Reloadable {
                 Util.debugLog("Disable the Tax for player " + player + " cause they have permission quickshop.tax.bypassunlimited and shop is unlimited.");
             }
         }
-        if (tax >= 1.0) {
+        if (!Double.isFinite(tax) || tax >= 1.0) {
             plugin.getLogger().warning("Disable tax due to is invalid, it should be in 0.0-1.0 (current value is " + tax + ")");
             tax = 0;
         }
@@ -1074,6 +1081,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         if (shopIsNotValid(seller, info, shop)) {
             return;
         }
+        if (!isValidTradeAmount(amount, shop.getItem().getAmount())) {
+            plugin.text().of(seller, amount < 1 ? "negative-amount" : "purchase-failed").send();
+            return;
+        }
         int stock = shop.getRemainingStock();
         if (stock == -1) {
             stock = 10000;
@@ -1081,11 +1092,6 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         if (stock < amount) {
             plugin.text().of(seller, "shop-stock-too-low", Integer.toString(stock),
                     MsgUtil.getTranslateText(shop.getItem())).send();
-            return;
-        }
-        if (amount < 1) {
-            // & Dumber
-            plugin.text().of(seller, "negative-amount").send();
             return;
         }
         int pSpace = Util.countSpace(sellerInventory, shop);
@@ -1097,11 +1103,19 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         double taxModifier = getTax(shop, seller);
         double total = CalculateUtil.multiply(amount, shop.getPrice());
 
+        if (!Double.isFinite(total) || !Double.isFinite(taxModifier) || taxModifier < 0 || taxModifier >= 1) {
+            plugin.text().of(seller, "purchase-failed").send();
+            return;
+        }
         ShopPurchaseEvent e = new ShopPurchaseEvent(shop, seller, sellerInventory, amount, total);
         if (Util.fireCancellableEvent(e)) {
             return; // Cancelled
         } else {
             total = e.getTotal(); // Allow addon to set it
+        }
+        if (!Double.isFinite(total) || total < 0) {
+            plugin.text().of(seller, "purchase-failed").send();
+            return;
         }
         // Money handling
         // SELLING Player -> Shop Owner
@@ -1321,6 +1335,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         chatSheetPrinter.printFooter();
     }
 
+    private boolean isValidTradeAmount(int quantity, int bundleSize) {
+        return quantity > 0 && bundleSize > 0 && quantity <= Integer.MAX_VALUE / bundleSize;
+    }
+
     @Override
     public boolean shopIsNotValid(@NotNull UUID uuid, @NotNull Info info, @NotNull Shop shop) {
         Player player = plugin.getServer().getPlayer(uuid);
@@ -1335,6 +1353,10 @@ public class SimpleShopManager implements ShopManager, Reloadable {
         }
         if (!Util.canBeShop(info.getLocation().getBlock())) {
             plugin.text().of(p, "chest-was-removed").send();
+            return true;
+        }
+        if (!Double.isFinite(shop.getPrice()) || shop.getPrice() < 0) {
+            plugin.text().of(p, "purchase-failed").send();
             return true;
         }
         if (info.hasChanged(shop)) {
