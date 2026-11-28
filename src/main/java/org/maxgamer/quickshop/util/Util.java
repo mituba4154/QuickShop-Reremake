@@ -26,7 +26,6 @@ import de.themoep.minedown.MineDown;
 import de.themoep.minedown.MineDownParser;
 import lombok.Getter;
 import lombok.Setter;
-import lombok.SneakyThrows;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.TranslatableComponent;
 import net.md_5.bungee.chat.ComponentSerializer;
@@ -76,12 +75,14 @@ import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -1323,31 +1324,31 @@ public class Util {
         return ComponentSerializer.toString(components);
     }
 
-    @SneakyThrows
     public static void makeExportBackup(@Nullable String backupName) {
-        if (StringUtils.isEmpty(backupName)) {
-            backupName = "export.txt";
-        }
-        File file = new File(plugin.getDataFolder(), backupName + ".txt");
-        if (file.exists()) {
-            Files.move(file.toPath(), new File(file.getParentFile(), file.getName() + UUID.randomUUID().toString().replace("-", "")).toPath());
-        }
-        file.createNewFile();
-
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            StringBuilder finalReport = new StringBuilder();
-            plugin.getShopLoader()
-                    .getOriginShopsInDatabase()
-                    .forEach((shop -> finalReport.append(shop).append("\n")));
-            try (BufferedWriter outputStream = new BufferedWriter(new FileWriter(file, false))) {
-                outputStream.write(finalReport.toString());
-            } catch (IOException exception) {
-                plugin.getLogger().log(Level.WARNING, "Backup failed", exception);
+        plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
+            String fileName = backupName == null || backupName.isBlank() ? "export.txt" : backupName;
+            try {
+                writeExportBackup(fileName);
+                plugin.getLogger().info("Shop backup saved to " + fileName);
+            } catch (IOException | SQLException exception) {
+                plugin.getLogger().log(Level.WARNING, "Shop backup failed", exception);
             }
-
         });
     }
 
+    public static void writeExportBackup(@NotNull String fileName) throws IOException, SQLException {
+        var shops = plugin.getShopLoader().readOriginShopsInDatabase();
+        Path file = plugin.getDataFolder().toPath().resolve(fileName);
+        if (Files.exists(file)) {
+            Files.move(file, file.resolveSibling(file.getFileName() + "." + UUID.randomUUID()));
+        }
+        try (BufferedWriter output = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            for (var shop : shops) {
+                output.write(shop.toString());
+                output.newLine();
+            }
+        }
+    }
 
     /**
      * Check QuickShop is running on dev edition or not.

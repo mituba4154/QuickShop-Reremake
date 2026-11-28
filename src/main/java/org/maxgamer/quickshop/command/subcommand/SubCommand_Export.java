@@ -20,7 +20,6 @@
 package org.maxgamer.quickshop.command.subcommand;
 
 import lombok.AllArgsConstructor;
-import lombok.SneakyThrows;
 import org.bukkit.command.ConsoleCommandSender;
 import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.api.command.CommandHandler;
@@ -31,10 +30,9 @@ import org.maxgamer.quickshop.util.Util;
 public class SubCommand_Export implements CommandHandler<ConsoleCommandSender> {
 
     @Override
-    @SneakyThrows
     public synchronized void onCommand(@NotNull ConsoleCommandSender sender, @NotNull String commandLabel, @NotNull String[] cmdArg) {
         Util.makeExportBackup(null);
-        MsgUtil.sendDirectMessage(sender, "Done.");
+        MsgUtil.sendDirectMessage(sender, "Shop export scheduled. Check the server log for the result.");
     }
 
 

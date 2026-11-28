@@ -346,19 +346,23 @@ public class ShopLoader {
 
     @NotNull
     public List<ShopRawDatabaseInfo> getOriginShopsInDatabase() {
-        errors = 0;
-        List<ShopRawDatabaseInfo> shopRawDatabaseInfoList = new ArrayList<>();
-        try (WarpedResultSet warpRS = plugin.getDatabaseHelper().selectAllShops(); ResultSet rs = warpRS.getResultSet()) {
-           // this.plugin.getLogger().info("Getting shops from the database...");
-            while (rs.next()) {
-                ShopRawDatabaseInfo origin = new ShopRawDatabaseInfo(rs);
-                shopRawDatabaseInfoList.add(origin);
-            }
-        } catch (SQLException e) {
-            exceptionHandler(e, null);
+        try {
+            return readOriginShopsInDatabase();
+        } catch (SQLException exception) {
+            exceptionHandler(exception, null);
             return Collections.emptyList();
         }
-        return shopRawDatabaseInfoList;
+    }
+
+    public @NotNull List<ShopRawDatabaseInfo> readOriginShopsInDatabase() throws SQLException {
+        List<ShopRawDatabaseInfo> shops = new ArrayList<>();
+        try (WarpedResultSet result = plugin.getDatabaseHelper().selectAllShops()) {
+            ResultSet rows = result.getResultSet();
+            while (rows.next()) {
+                shops.add(new ShopRawDatabaseInfo(rows));
+            }
+        }
+        return shops;
     }
 
     @Getter

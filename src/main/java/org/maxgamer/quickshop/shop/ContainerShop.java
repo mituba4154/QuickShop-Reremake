@@ -502,7 +502,14 @@ public class ContainerShop implements Shop {
      */
     @Override
     public void delete(boolean memoryOnly) {
+        delete(memoryOnly, plugin.getConfig().getBoolean("shop.refund"));
+    }
+
+    void delete(boolean memoryOnly, boolean refund) {
         Util.ensureThread(false);
+        if (isDeleted) {
+            return;
+        }
         // Get a copy of the attached shop to save it from deletion
         ContainerShop neighbor = getAttachedShop();
         setDirty();
@@ -526,7 +533,7 @@ public class ContainerShop implements Shop {
             }
             // Delete it from the database
             // Refund if necessary
-            if (plugin.getConfig().getBoolean("shop.refund")) {
+            if (refund) {
                 final EconomyCore economyCore = plugin.getEconomy();
                 final double cost = plugin.getConfig().getDouble("shop.cost");
                 final World world = Objects.requireNonNull(getLocation().getWorld());
