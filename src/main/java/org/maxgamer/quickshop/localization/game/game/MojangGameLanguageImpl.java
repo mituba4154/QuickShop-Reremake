@@ -279,8 +279,8 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                     isLatest = true;
                     return Optional.empty(); //Ignore english language
                 }
-                File cachedFile = new File(Util.getCacheFolder(), cacheSha1);
-                if (languageCode.equals(cacheCode)) { //Language same
+                if (languageCode.equals(cacheCode) && MojangAPI.ResourcesAPI.isAssetHash(cacheSha1)) {
+                    File cachedFile = new File(Util.getCacheFolder(), cacheSha1);
                     if (cachedFile.exists()) { //File exists
                         try (FileInputStream cacheFileInputSteam = new FileInputStream(cachedFile)) {
                             if (DigestUtils.sha1Hex(cacheFileInputSteam).equals(cacheSha1)) { //Check if file broken
@@ -364,8 +364,14 @@ public class MojangGameLanguageImpl extends BukkitGameLanguageImpl implements Ga
                     return Optional.empty();
                 }
 
+                byte[] languageJson = langContent.get().getBytes(StandardCharsets.UTF_8);
+                if (!langHash.equals(DigestUtils.sha1Hex(languageJson))) {
+                    plugin.getLogger().warning("Discarding game language assets with a mismatched SHA-1 digest.");
+                    return Optional.empty();
+                }
+
                 try {
-                    Files.write(new File(Util.getCacheFolder(), langHash).toPath(), langContent.get().getBytes(StandardCharsets.UTF_8));
+                    Files.write(new File(Util.getCacheFolder(), langHash).toPath(), languageJson);
                 } catch (IOException ioException) {
                     plugin.getLogger().log(Level.WARNING, "Failed save file to local drive, game language system caches will stop work, we will try download again in next reboot. skipping...", ioException);
                 }

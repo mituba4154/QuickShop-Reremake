@@ -68,8 +68,9 @@ import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.shop.AbstractDisplayItem;
 import org.maxgamer.quickshop.api.shop.Shop;
 import org.maxgamer.quickshop.database.MySQLCore;
-import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.BufferedWriter;
 import java.io.ByteArrayOutputStream;
@@ -92,6 +93,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -122,7 +124,6 @@ public class Util {
 
     private static final ThreadLocal<MineDown> MINEDOWN = ThreadLocal.withInitial(() -> new MineDown(""));
     private static int BYPASSED_CUSTOM_STACKSIZE = -1;
-    private static Yaml yaml = null;
     private volatile static Boolean devMode = null;
     @Setter
     private static QuickShop plugin;
@@ -365,52 +366,30 @@ public class Util {
      */
     @Nullable
     public static ItemStack deserialize(@NotNull String config) throws InvalidConfigurationException {
-        if (yaml == null) {
-            DumperOptions yamlOptions = new DumperOptions();
-            yamlOptions.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
-            yamlOptions.setIndent(2);
-            yaml = new Yaml(yamlOptions); //Caching it!
-        }
-        YamlConfiguration yamlConfiguration = new YamlConfiguration();
-        Map<Object, Object> root = yaml.load(config);
-        //noinspection unchecked
-        Map<String, Object> item = (Map<String, Object>) root.get("item");
-        int itemDataVersion = Integer.parseInt(String.valueOf(item.getOrDefault("v", "0")));
         try {
-            // Try load the itemDataVersion to do some checks.
-            //noinspection deprecation
-            if (itemDataVersion > Bukkit.getUnsafe().getDataVersion()) {
-                Util.debugLog("WARNING: DataVersion not matched with ItemStack: " + config);
-                // okay we need some things to do
-                if (plugin.getConfig().getBoolean("shop.force-load-downgrade-items.enable")) {
-                    // okay it enabled
-                    Util.debugLog("QuickShop is trying force loading " + config);
-                    if (plugin.getConfig().getInt("shop.force-load-downgrade-items.method") == 0) { // Mode 0
-                        //noinspection deprecation
-                        item.put("v", Bukkit.getUnsafe().getDataVersion() - 1);
-                    } else { // Mode other
-                        //noinspection deprecation
-                        item.put("v", Bukkit.getUnsafe().getDataVersion());
-                    }
-                    // Okay we have hacked the dataVersion, now put it back
-                    root.put("item", item);
-                    config = yaml.dump(root);
-                    Util.debugLog("Updated, we will try load as hacked ItemStack: " + config);
-                } else {
-                    plugin
-                            .getLogger()
-                            .warning(
-                                    "Cannot load ItemStack "
-                                            + config
-                                            + " because it saved from higher Minecraft server version, the action will fail and you will receive a exception, PLELASE DON'T REPORT TO QUICKSHOP!");
-                    plugin
-                            .getLogger()
-                            .warning(
-                                    "You can try force load this ItemStack by our hacked ItemStack read util(shop.force-load-downgrade-items), but beware, the data may corrupt if you load on this lower Minecraft server version, Please backup your world and database before enable!");
-                }
+            Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
+            if (!(yaml.load(config) instanceof Map<?, ?> root) || !(root.get("item") instanceof Map<?, ?> item)) {
+                throw new InvalidConfigurationException("Missing item mapping");
             }
+            Object version = item.get("v");
+            int itemDataVersion = version == null ? 0 : Integer.parseInt(version.toString());
+            int currentDataVersion = Bukkit.getUnsafe().getDataVersion();
+            if (itemDataVersion > currentDataVersion) {
+                if (!plugin.getConfig().getBoolean("shop.force-load-downgrade-items.enable")) {
+                    throw new InvalidConfigurationException("Item was saved by a newer Minecraft version");
+                }
+                int mode = plugin.getConfig().getInt("shop.force-load-downgrade-items.method");
+                Map<Object, Object> downgradedItem = new LinkedHashMap<>(item);
+                downgradedItem.put("v", mode == 0 ? currentDataVersion - 1 : currentDataVersion);
+                Map<Object, Object> downgradedRoot = new LinkedHashMap<>(root);
+                downgradedRoot.put("item", downgradedItem);
+                config = yaml.dump(downgradedRoot);
+            }
+            YamlConfiguration yamlConfiguration = new YamlConfiguration();
             yamlConfiguration.loadFromString(config);
             return yamlConfiguration.getItemStack("item");
+        } catch (InvalidConfigurationException e) {
+            throw e;
         } catch (Exception e) {
             throw new InvalidConfigurationException("Exception in deserialize item", e);
         }

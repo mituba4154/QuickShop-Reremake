@@ -83,7 +83,14 @@ public class MojangAPI {
             this.apiMirror = mirror;
         }
 
+        public static boolean isAssetHash(String hash) {
+            return hash != null && hash.matches("[0-9a-f]{40}");
+        }
+
         public Optional<String> get(@NotNull String hash) {
+            if (!isAssetHash(hash)) {
+                return Optional.empty();
+            }
             String url = apiMirror.getResourcesDownloadRoot() + "/" + hash.substring(0, 2) + "/" + hash;
             return Optional.ofNullable(HttpUtil.createGet(url));
         }
