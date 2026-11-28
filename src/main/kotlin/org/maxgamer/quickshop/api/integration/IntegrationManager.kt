@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is IntegrationManager.java
+ * This file is a part of project QuickShop, the name is IntegrationManager.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,83 +17,67 @@
  *
  */
 
-package org.maxgamer.quickshop.api.integration;
+package org.maxgamer.quickshop.api.integration
 
-import org.jetbrains.annotations.NotNull;
-
-import java.util.List;
-import java.util.Map;
-
-public interface IntegrationManager {
-    /**
-     * Check if a class is Integration module
-     *
-     * @param clazz The class
-     * @return Is Integration module
-     */
-    @SuppressWarnings("BooleanMethodIsAlwaysInverted")
-    static boolean isIntegrationClass(@NotNull Class<?> clazz) {
-        return clazz.getDeclaredAnnotation(IntegrationStage.class) != null;
-    }
-
+interface IntegrationManager {
     /**
      * Getting read-only mapping for all registered modules
      *
      * @return All registered modules
      */
-    Map<String, IntegratedPlugin> getIntegrationMap();
+    val integrationMap: Map<String, IntegratedPlugin>
 
     /**
      * Getting all registered Integration modules
      *
      * @return All registered Integration
      */
-    List<IntegratedPlugin> getIntegrations();
+    val integrations: List<IntegratedPlugin>
 
     /**
      * Re-execute a search task to register available modules if possible
      */
-    void searchAndRegisterPlugins();
+    fun searchAndRegisterPlugins()
 
     /**
      * Register custom integrated module to QuickShop integration system
      *
      * @param integratedPlugin custom integrated module
      */
-    void register(@NotNull IntegratedPlugin integratedPlugin);
+    fun register(integratedPlugin: IntegratedPlugin)
 
     /**
      * Register custom integrated module to QuickShop integration system from a class
      *
      * @param integratedPluginClass custom integrated module class
      */
-    void register(@NotNull Class<? extends IntegratedPlugin> integratedPluginClass);
+    fun register(integratedPluginClass: Class<out IntegratedPlugin>)
 
     /**
      * Register custom integrated module to QuickShop integration system from a plugin name
      *
      * @param integratedPluginName custom integrated module name
      */
-    void register(@NotNull String integratedPluginName);
+    fun register(integratedPluginName: String)
 
     /**
      * Unregister integrated plugin from Integration system
      *
      * @param integratedPluginName plugin name
      */
-    void unregister(@NotNull String integratedPluginName);
+    fun unregister(integratedPluginName: String)
 
     /**
      * Unregister all integrated plugin from Integration system
      */
-    void unregisterAll();
+    fun unregisterAll()
 
     /**
      * Unregister integrated plugin from Integration system
      *
      * @param integratedPlugin plugin
      */
-    void unregister(@NotNull IntegratedPlugin integratedPlugin);
+    fun unregister(integratedPlugin: IntegratedPlugin)
 
     /**
      * Check if a integration has been registered
@@ -101,5 +85,16 @@ public interface IntegrationManager {
      * @param integrationName The integration
      * @return Registered
      */
-    boolean isRegistered(@NotNull String integrationName);
+    fun isRegistered(integrationName: String): Boolean
+
+    companion object {
+        /**
+         * Check if a class is Integration module
+         *
+         * @param clazz The class
+         * @return Is Integration module
+         */
+        @JvmStatic
+        fun isIntegrationClass(clazz: Class<*>): Boolean = clazz.getDeclaredAnnotation(IntegrationStage::class.java) != null
+    }
 }

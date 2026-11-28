@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is IntegratedPlugin.java
+ * This file is a part of project QuickShop, the name is IntegratedPlugin.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,24 +17,23 @@
  *
  */
 
-package org.maxgamer.quickshop.api.integration;
+package org.maxgamer.quickshop.api.integration
 
-import org.bukkit.Location;
-import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
-import org.maxgamer.quickshop.util.reload.Reloadable;
+import org.bukkit.Location
+import org.bukkit.entity.Player
+import org.maxgamer.quickshop.util.reload.Reloadable
 
 /**
  * Integration module
  */
-public interface IntegratedPlugin extends Reloadable {
+interface IntegratedPlugin : Reloadable {
     /**
      * Return the integrated plugin name.
      * For example, Residence
      *
      * @return integrated plugin
      */
-    @NotNull String getName();
+    val name: String
 
     /**
      * Check if a player can create shop here
@@ -43,7 +42,7 @@ public interface IntegratedPlugin extends Reloadable {
      * @param location shop location
      * @return If you can create shop here
      */
-    boolean canCreateShopHere(@NotNull Player player, @NotNull Location location);
+    fun canCreateShopHere(player: Player, location: Location): Boolean
 
     /**
      * Check if a player can trade with shop here
@@ -52,7 +51,7 @@ public interface IntegratedPlugin extends Reloadable {
      * @param location shop location
      * @return If you can trade with shop here
      */
-    boolean canTradeShopHere(@NotNull Player player, @NotNull Location location);
+    fun canTradeShopHere(player: Player, location: Location): Boolean
 
     /**
      * Check if a player can delete a shop here
@@ -61,19 +60,17 @@ public interface IntegratedPlugin extends Reloadable {
      * @param location shop location
      * @return If you can delete the shop here
      */
-    default boolean canDeleteShopHere(@NotNull Player player, @NotNull Location location) {
-        return false;
-    }
+    fun canDeleteShopHere(player: Player, location: Location): Boolean = false
 
     /**
      * Loading logic
      * Execute Stage defined by IntegrationStage
      */
-    void load();
+    fun load()
 
     /**
      * Unloding logic
      * Will execute when Quickshop unloading
      */
-    void unload();
+    fun unload()
 }

@@ -54,7 +54,8 @@ class IridiumSkyblockIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin
         plugin.reloadManager.register(this)
     }
 
-    override fun getName() = "IridiumSkyblock"
+    override val name: String
+        get() = "IridiumSkyblock"
 
     override fun canCreateShopHere(player: Player, location: Location): Boolean {
         return try {

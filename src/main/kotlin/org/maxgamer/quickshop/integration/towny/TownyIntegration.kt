@@ -50,7 +50,8 @@ class TownyIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin(plugin), 
         plugin.reloadManager.register(this)
     }
 
-    override fun getName() = "Towny"
+    override val name: String
+        get() = "Towny"
 
     override fun canCreateShopHere(player: Player, location: Location): Boolean =
         checkFlags(player, location, rules, rules.create)

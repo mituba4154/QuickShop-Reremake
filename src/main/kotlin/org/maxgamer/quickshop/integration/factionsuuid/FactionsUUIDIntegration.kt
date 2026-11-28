@@ -41,7 +41,8 @@ class FactionsUUIDIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin(pl
         plugin.reloadManager.register(this)
     }
 
-    override fun getName() = "Factions"
+    override val name: String
+        get() = "Factions"
 
     override fun canCreateShopHere(player: Player, location: Location): Boolean = check(player, location, rules.create)
 

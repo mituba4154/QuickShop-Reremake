@@ -32,7 +32,9 @@ import java.util.logging.Level
 
 @IntegrationStage(loadStage = IntegrateStage.onEnableAfter)
 class ResidenceIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin(plugin) {
-    private val name = "Residence"
+    override val name: String
+        get() = "Residence"
+
     private val createFlag = "quickshop-create"
     private val tradeFlag = "quickshop-trade"
 
@@ -44,8 +46,6 @@ class ResidenceIntegration(plugin: QuickShop) : AbstractQSIntegratedPlugin(plugi
     init {
         plugin.reloadManager.register(this)
     }
-
-    override fun getName(): String = name
 
     override fun canCreateShopHere(player: Player, location: Location): Boolean =
         check(player, location, options.create, createFlag, false)

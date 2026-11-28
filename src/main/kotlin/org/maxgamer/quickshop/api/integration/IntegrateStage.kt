@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is TownyFlags.java
+ * This file is a part of project QuickShop, the name is IntegrateStage.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,25 +17,14 @@
  *
  */
 
-package org.maxgamer.quickshop.integration.towny;
+package org.maxgamer.quickshop.api.integration
 
-import java.util.ArrayList;
-import java.util.List;
-
-public enum TownyFlags {
-    OWN,
-    MODIFY,
-    SHOPTYPE;
-
-    public static List<TownyFlags> deserialize(List<String> list) {
-        List<TownyFlags> result = new ArrayList<>();
-        list.forEach(v -> result.add(TownyFlags.valueOf(v.toUpperCase())));
-        return result;
-    }
-
-    public static List<String> serialize(List<TownyFlags> list) {
-        List<String> result = new ArrayList<>();
-        list.forEach(v -> result.add(v.name()));
-        return result;
-    }
+@Suppress("EnumEntryName")
+enum class IntegrateStage {
+    onLoadBegin,
+    onLoadAfter,
+    onEnableBegin,
+    onEnableAfter,
+    onUnloadBegin,
+    onUnloadAfter
 }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is IntegrationStage.java
+ * This file is a part of project QuickShop, the name is IntegrationStage.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,17 +17,15 @@
  *
  */
 
-package org.maxgamer.quickshop.api.integration;
+package org.maxgamer.quickshop.api.integration
 
-import java.lang.annotation.*;
+import java.lang.annotation.Inherited
 
-@Documented
-@Retention(RetentionPolicy.RUNTIME)
-@Target(ElementType.TYPE)
+@MustBeDocumented
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.CLASS)
 @Inherited
-public @interface IntegrationStage {
-    IntegrateStage loadStage() default IntegrateStage.onEnableAfter;
-
-    IntegrateStage unloadStage() default IntegrateStage.onUnloadBegin;
-
-}
+annotation class IntegrationStage(
+    val loadStage: IntegrateStage = IntegrateStage.onEnableAfter,
+    val unloadStage: IntegrateStage = IntegrateStage.onUnloadBegin
+)

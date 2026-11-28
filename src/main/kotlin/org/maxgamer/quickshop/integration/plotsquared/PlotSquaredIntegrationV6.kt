@@ -43,7 +43,8 @@ class PlotSquaredIntegrationV6(plugin: QuickShop) : AbstractQSIntegratedPlugin(p
         plugin.reloadManager.register(this)
     }
 
-    override fun getName(): String = "PlotSquared"
+    override val name: String
+        get() = "PlotSquared"
 
     override fun canCreateShopHere(player: Player, location: Location): Boolean =
         api?.checkFlag(location, create = true) ?: !whitelist

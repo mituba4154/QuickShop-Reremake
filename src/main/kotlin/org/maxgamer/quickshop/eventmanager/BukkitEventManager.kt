@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is IntegrateStage.java
+ * This file is a part of project QuickShop, the name is BukkitEventManager.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,13 +17,19 @@
  *
  */
 
-package org.maxgamer.quickshop.api.integration;
+package org.maxgamer.quickshop.eventmanager
 
-public enum IntegrateStage {
-    onLoadBegin,
-    onLoadAfter,
-    onEnableBegin,
-    onEnableAfter,
-    onUnloadBegin,
-    onUnloadAfter
+import org.bukkit.event.Event
+import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.api.eventmanager.QuickEventManager
+
+/**
+ * A simple impl for Bukkit original EventManager
+ *
+ * @author Ghost_chu
+ */
+class BukkitEventManager : QuickEventManager {
+    override fun callEvent(event: Event) {
+        QuickShop.getInstance().server.pluginManager.callEvent(event)
+    }
 }

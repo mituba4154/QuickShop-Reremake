@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is BukkitEventManager.java
+ * This file is a part of project QuickShop, the name is TownyFlags.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,20 +17,20 @@
  *
  */
 
-package org.maxgamer.quickshop.eventmanager;
+package org.maxgamer.quickshop.integration.towny
 
-import org.bukkit.event.Event;
-import org.maxgamer.quickshop.QuickShop;
-import org.maxgamer.quickshop.api.eventmanager.QuickEventManager;
+import java.util.Locale
 
-/**
- * A simple impl for Bukkit original EventManager
- *
- * @author Ghost_chu
- */
-public class BukkitEventManager implements QuickEventManager {
-    @Override
-    public void callEvent(Event event) {
-        QuickShop.getInstance().getServer().getPluginManager().callEvent(event);
+enum class TownyFlags {
+    OWN,
+    MODIFY,
+    SHOPTYPE;
+
+    companion object {
+        @JvmStatic
+        fun deserialize(list: List<String>): List<TownyFlags> = list.map { valueOf(it.uppercase(Locale.ROOT)) }
+
+        @JvmStatic
+        fun serialize(list: List<TownyFlags>): List<String> = list.map { it.name }
     }
 }
