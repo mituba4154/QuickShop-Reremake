@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: maven-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,6 +26,18 @@ jobs:
           cache: maven
       - name: Build and run Paper-independent tests
         run: mvn --batch-mode --no-transfer-progress -Dtest=ListenerContainerTest,InteractUtilTest,UtilTest clean package
+      # 配布用 JAR が生成され、必須の記述子が入っていることだけを確認する（ライセンス確定まで Artifact へは上げない）
+      - name: Verify the distribution JAR
+        run: |
+          python3 - <<'PYTHON'
+          from zipfile import ZipFile
+          with ZipFile("target/QuickShop.jar") as jar:
+              descriptor = jar.read("plugin.yml").decode()
+          for required in ("main: org.maxgamer.quickshop.QuickShop", "folia-supported: true", "- NegiLib"):
+              if required not in descriptor:
+                  raise SystemExit(f"plugin.yml is missing: {required}")
+          print("target/QuickShop.jar contains the expected plugin descriptor.")
+          PYTHON
       - name: Check for Minecraft server implementation references
         run: |
           mvn --batch-mode --no-transfer-progress -DincludeScope=compile \
