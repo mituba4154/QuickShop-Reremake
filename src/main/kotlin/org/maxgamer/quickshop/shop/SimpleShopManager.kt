@@ -124,10 +124,11 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         autoSign = plugin.config.getBoolean("shop.auto-sign")
     }
 
-    private fun resolveTrader(account: String): Trader = if (Util.isUUID(account)) {
+    // 名前を解決できないアカウントは null（取引側で既定の扱いになる）
+    private fun resolveTrader(account: String): Trader? = if (Util.isUUID(account)) {
         Trader(account, PlayerFinder.findOfflinePlayerByUUID(UUID.fromString(account)))
     } else {
-        PlayerFinder.findPlayerProfileByName(account, true, true).trader
+        PlayerFinder.findPlayerProfileByName(account, true, true)?.trader
     }
 
     override fun reloadModule(): ReloadResult {
