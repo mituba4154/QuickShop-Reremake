@@ -294,54 +294,50 @@ public class ShopLoader {
     }
 
     public synchronized void recoverFromFile(@NotNull String fileContent) {
-        plugin.getLogger().info("Processing the shop data...");
-        String[] shopsPlain = fileContent.split("\n");
-        plugin.getLogger().info("Recovering shops...");
         Gson gson = JsonUtil.getGson();
-        int total = shopsPlain.length;
-        List<ShopRawDatabaseInfo> list = new ArrayList<>(total);
-        for (String s : shopsPlain) {
-            String shopStr = s.trim();
+        List<ShopRawDatabaseInfo> entries = new ArrayList<>();
+        for (String line : fileContent.split("\n")) {
             try {
-                list.add(gson.fromJson(shopStr, ShopRawDatabaseInfo.class));
-            } catch (JsonSyntaxException ignore) {
+                ShopRawDatabaseInfo entry = gson.fromJson(line.trim(), ShopRawDatabaseInfo.class);
+                if (entry != null && entry.getWorld() != null) {
+                    entries.add(entry);
+                }
+            } catch (JsonSyntaxException exception) {
+                plugin.getLogger().warning("Skipped an invalid shop entry in the recovery file.");
             }
         }
-        plugin.getLogger().info("Processed " + total + "/" + total + " - [ Valid " + list.size() + "]");
-        // Load to RAM
-        Util.mainThreadRun(() -> {
-            plugin.getLogger().info("Loading recovered shops...");
-            for (ShopRawDatabaseInfo rawDatabaseInfo : list) {
-                ShopDatabaseInfo data = new ShopDatabaseInfo(rawDatabaseInfo);
-                if (shopNullCheck(data)) {
+        plugin.getLogger().info("Scheduling recovery for " + entries.size() + " shops.");
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            for (ShopRawDatabaseInfo entry : entries) {
+                World world = plugin.getServer().getWorld(entry.getWorld());
+                if (world == null) {
+                    plugin.getLogger().warning("Skipped shop recovery in unloaded world " + entry.getWorld());
                     continue;
                 }
-                Shop shop;
-                try {
-                    shop = new ContainerShop(plugin,
-                            data.getLocation(),
-                            data.getPrice(),
-                            data.getItem(),
-                            data.getModerators(),
-                            data.isUnlimited(),
-                            data.getType(),
-                            data.getExtra(),
-                            data.getCurrency(),
-                            data.isDisableDisplay(),
-                            data.getTaxAccount());
-                } catch (Exception exception) {
-                    exceptionHandler(exception, data.location);
-                    continue;
-                }
-                plugin.getDatabaseHelper().createShop(shop, null, null);
-                plugin.getShopManager().loadShop(data.getWorld().getName(), shop);
-                shop.update();
-                if (Util.isLoaded(shop.getLocation()) && !shop.isLoaded()) {
-                    shop.onLoad();
-                }
+                Location location = new Location(world, entry.getX(), entry.getY(), entry.getZ());
+                Bukkit.getRegionScheduler().execute(plugin, location, () -> recoverShop(entry));
             }
-            plugin.getLogger().info("Finished!");
         });
+    }
+
+    private void recoverShop(ShopRawDatabaseInfo entry) {
+        ShopDatabaseInfo data = new ShopDatabaseInfo(entry);
+        if (shopNullCheck(data)) {
+            return;
+        }
+        try {
+            Shop shop = new ContainerShop(plugin, data.getLocation(), data.getPrice(), data.getItem(), data.getModerators(),
+                    data.isUnlimited(), data.getType(), data.getExtra(), data.getCurrency(), data.isDisableDisplay(),
+                    data.getTaxAccount());
+            plugin.getDatabaseHelper().createShop(shop, null, null);
+            plugin.getShopManager().loadShop(data.getWorld().getName(), shop);
+            shop.update();
+            if (Util.isLoaded(shop.getLocation()) && !shop.isLoaded()) {
+                shop.onLoad();
+            }
+        } catch (Exception failure) {
+            exceptionHandler(failure, data.location);
+        }
     }
 
     @NotNull

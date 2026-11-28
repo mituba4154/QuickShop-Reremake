@@ -99,13 +99,16 @@ public class SubCommand_Convert implements CommandHandler<ConsoleCommandSender> 
             }
             running = true;
             final String finalPrefix = prefix;
-            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
                 try {
                     AbstractDatabaseCore dbCore = new MySQLCore(plugin, Objects.requireNonNull(host, "MySQL host can't be null"), Objects.requireNonNull(user, "MySQL username can't be null"), Objects.requireNonNull(pass, "MySQL password can't be null"), Objects.requireNonNull(databaseStr, "MySQL database name can't be null"), Objects.requireNonNull(port, "MySQL port can't be null"), finalPrefix, useSSL, optionsMap);
                     DatabaseManager databaseManager = new DatabaseManager(QuickShop.getInstance(), dbCore);
-                    sender.sendMessage(ChatColor.GREEN + "Converting...");
-                    transferShops(new SimpleDatabaseHelper(plugin, databaseManager), sender);
-                    databaseManager.unInit();
+                    try {
+                        sender.sendMessage(ChatColor.GREEN + "Converting...");
+                        transferShops(new SimpleDatabaseHelper(plugin, databaseManager), sender);
+                    } finally {
+                        databaseManager.unInit();
+                    }
                     sender.sendMessage(ChatColor.GREEN + "All done, please change your config.yml settings to mysql to apply the changes.");
                 } catch (Exception e) {
                     sender.sendMessage(ChatColor.RED + "Error in database conversion! Please check your console.");
@@ -120,13 +123,16 @@ public class SubCommand_Convert implements CommandHandler<ConsoleCommandSender> 
                 return;
             }
             running = true;
-            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            plugin.getServer().getAsyncScheduler().runNow(plugin, task -> {
                 try {
                     AbstractDatabaseCore core = new SQLiteCore(plugin, new File(plugin.getDataFolder(), "shops.db"));
                     DatabaseManager databaseManager = new DatabaseManager(QuickShop.getInstance(), core);
-                    sender.sendMessage(ChatColor.GREEN + "Converting...");
-                    transferShops(new SimpleDatabaseHelper(plugin, databaseManager), sender);
-                    databaseManager.unInit();
+                    try {
+                        sender.sendMessage(ChatColor.GREEN + "Converting...");
+                        transferShops(new SimpleDatabaseHelper(plugin, databaseManager), sender);
+                    } finally {
+                        databaseManager.unInit();
+                    }
                     sender.sendMessage(ChatColor.GREEN + "All done, please change your config.yml settings to sqlite to apply the changes.");
                 } catch (Exception e) {
                     sender.sendMessage(ChatColor.RED + "Error in database conversion! Please check your console.");
@@ -142,10 +148,9 @@ public class SubCommand_Convert implements CommandHandler<ConsoleCommandSender> 
     }
 
     private void transferShops(@NotNull SimpleDatabaseHelper helper, @NotNull CommandSender sender) {
-        plugin.getShopManager().getAllShops().forEach(shop -> {
-            helper.removeShop(shop);
-            helper.createShop(shop, null, (ignored) -> sender.sendMessage("Failed to convert shop " + shop));
-        });
+        plugin.getShopManager().getAllShops().forEach(shop ->
+                helper.createShop(shop, null, failure -> sender.sendMessage("Failed to convert shop " + shop)));
+
     }
 
     /**
