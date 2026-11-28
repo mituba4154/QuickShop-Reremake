@@ -66,6 +66,11 @@ class EconomyDispatcher(private val plugin: Plugin) {
             return job.future
         }
         queue.add(job)
+        if (stopped && queue.remove(job)) {
+            // stop() と入れ違いになった。積んだままだと誰も完了させない
+            job.future.completeExceptionally(CancellationException("The QuickShop economy queue is stopped: $description"))
+            return job.future
+        }
         if (!FOLIA && Bukkit.isPrimaryThread()) {
             // Paper のメインスレッド = キューの実行スレッド。待たせずにその場で処理する
             drain(Long.MAX_VALUE)
@@ -79,6 +84,8 @@ class EconomyDispatcher(private val plugin: Plugin) {
 
     /** 有効化時に呼ぶ（同じインスタンスが再び有効化された場合に受け付けを再開する） */
     fun start() {
+        // 無効化時に予約済みの処理がスケジューラごと取り消されていると、予約中の印が残って二度と処理されなくなる
+        drainScheduled.set(false)
         stopped = false
     }
 

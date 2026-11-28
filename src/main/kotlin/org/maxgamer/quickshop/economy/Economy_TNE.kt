@@ -212,11 +212,21 @@ class Economy_TNE(override val plugin: QuickShop) : AbstractEconomy() {
                 )
             }
 
-            /** TNE 側の例外はそのまま投げ直し、経済処理の失敗として扱わせる */
+            /**
+             * TNE 側の例外は RuntimeException として投げ直し、経済処理の失敗として扱わせる。
+             * 検査例外（SQLException など）やリフレクションの失敗をそのまま投げると、EconomyTransaction の
+             * 失敗処理（RuntimeException を捕捉してロールバックする）を素通りし、引き落とし済みの額が戻されない。
+             */
             private fun call(method: Method, target: Any?, vararg args: Any?): Any? = try {
                 method.invoke(target, *args)
             } catch (failure: InvocationTargetException) {
-                throw failure.cause ?: failure
+                when (val cause = failure.cause) {
+                    is RuntimeException -> throw cause
+                    is Error -> throw cause
+                    else -> throw IllegalStateException("TheNewEconomy call ${method.name} failed", cause ?: failure)
+                }
+            } catch (failure: ReflectiveOperationException) {
+                throw IllegalStateException("Could not call TheNewEconomy ${method.name}", failure)
             }
         }
     }
