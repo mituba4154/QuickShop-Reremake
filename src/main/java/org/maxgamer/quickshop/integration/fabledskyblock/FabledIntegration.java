@@ -19,11 +19,10 @@
 
 package org.maxgamer.quickshop.integration.fabledskyblock;
 
-import com.songoda.skyblock.api.SkyBlockAPI;
-import com.songoda.skyblock.api.island.Island;
-import com.songoda.skyblock.api.island.IslandRole;
 import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.maxgamer.quickshop.QuickShop;
 import org.maxgamer.quickshop.api.integration.IntegrateStage;
@@ -32,19 +31,37 @@ import org.maxgamer.quickshop.integration.AbstractQSIntegratedPlugin;
 import org.maxgamer.quickshop.util.reload.ReloadResult;
 import org.maxgamer.quickshop.util.reload.ReloadStatus;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.lang.reflect.Method;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.logging.Level;
 
 @IntegrationStage(loadStage = IntegrateStage.onEnableAfter)
 public class FabledIntegration extends AbstractQSIntegratedPlugin {
 
     private boolean ignoreDisabledWorlds;
     private boolean whitelist;
-    private List<IslandRole> islandRoleList = new ArrayList<>();
+    private final Method getIslandManager;
+    private final Method getIslandAtLocation;
+    private final Method getRole;
+    private volatile Set<String> islandRoles = Set.of();
 
     public FabledIntegration(QuickShop plugin) {
         super(plugin);
+        Plugin fabled = plugin.getServer().getPluginManager().getPlugin(getName());
+        if (fabled == null || !fabled.isEnabled()) {
+            throw new IllegalStateException("FabledSkyblock must be enabled");
+        }
+        try {
+            Class<?> api = loadApi(fabled.getClass().getClassLoader());
+            getIslandManager = api.getMethod("getIslandManager");
+            getIslandAtLocation = getIslandManager.getReturnType().getMethod("getIslandAtLocation", Location.class);
+            Class<?> island = getIslandAtLocation.getReturnType();
+            getRole = findRoleMethod(island);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Unsupported FabledSkyblock API", exception);
+        }
         plugin.getReloadManager().register(this);
         loadConfiguration();
         registerListener();
@@ -54,15 +71,45 @@ public class FabledIntegration extends AbstractQSIntegratedPlugin {
     private void loadConfiguration() {
         ignoreDisabledWorlds = plugin.getConfig().getBoolean("integration.fabledskyblock.ignore-disabled-worlds");
         whitelist = plugin.getConfig().getBoolean("integration.fabledskyblock.whitelist-mode");
-        this.islandRoleList = new ArrayList<>();
-        for (String roleStr : plugin.getConfig().getStringList("integration.fabledskyblock.create")) {
-            try {
-                IslandRole role = IslandRole.valueOf(roleStr.toUpperCase(Locale.ENGLISH));
-                this.islandRoleList.add(role);
-            }catch (IllegalArgumentException e){
-                plugin.getLogger().warning("Invalid FabledSkyBlock setting role in config: " + roleStr);
+        Set<String> supportedRoles = new HashSet<>();
+        for (Object role : getRole.getReturnType().getEnumConstants()) {
+            supportedRoles.add(((Enum<?>) role).name());
+        }
+        Set<String> allowedRoles = new HashSet<>();
+        for (String role : plugin.getConfig().getStringList("integration.fabledskyblock.create")) {
+            String normalized = role.toUpperCase(Locale.ROOT);
+            if (supportedRoles.contains(normalized)) {
+                allowedRoles.add(normalized);
+            } else {
+                plugin.getLogger().warning("Invalid FabledSkyblock setting role in config: " + role);
             }
         }
+        islandRoles = Set.copyOf(allowedRoles);
+    }
+
+    private static Class<?> loadApi(ClassLoader loader) throws ClassNotFoundException {
+        try {
+            return Class.forName("com.songoda.skyblock.api.SkyBlockAPI", true, loader);
+        } catch (ClassNotFoundException ignored) {
+            return Class.forName("com.craftaro.skyblock.api.SkyBlockAPI", true, loader);
+        }
+    }
+
+    private static Method findRoleMethod(Class<?> island) throws NoSuchMethodException {
+        Method role;
+        try {
+            role = island.getMethod("getRole", OfflinePlayer.class);
+        } catch (NoSuchMethodException ignored) {
+            role = island.getMethod("getRole", Player.class);
+        }
+        if (!role.getReturnType().isEnum()) {
+            throw new NoSuchMethodException("FabledSkyblock getRole must return an enum");
+        }
+        return role;
+    }
+
+    private Object findIsland(Location location) throws ReflectiveOperationException {
+        return getIslandAtLocation.invoke(getIslandManager.invoke(null), location);
     }
 
     /**
@@ -85,9 +132,17 @@ public class FabledIntegration extends AbstractQSIntegratedPlugin {
      */
     @Override
     public boolean canCreateShopHere(@NotNull Player player, @NotNull Location location) {
-        Island island = SkyBlockAPI.getIslandManager().getIslandAtLocation(location);
-        if (island == null) return whitelist;
-        return this.islandRoleList.contains(island.getRole(player));
+        try {
+            Object island = findIsland(location);
+            if (island == null) {
+                return whitelist;
+            }
+            Object role = getRole.invoke(island, player);
+            return role instanceof Enum<?> value && islandRoles.contains(value.name());
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().log(Level.WARNING, "FabledSkyblock shop permission check failed", exception);
+            return false;
+        }
     }
 
     /**
@@ -99,10 +154,12 @@ public class FabledIntegration extends AbstractQSIntegratedPlugin {
      */
     @Override
     public boolean canTradeShopHere(@NotNull Player player, @NotNull Location location) {
-        if (SkyBlockAPI.getIslandManager().getIslandAtLocation(location) == null) {
-            return ignoreDisabledWorlds;
+        try {
+            return findIsland(location) != null || ignoreDisabledWorlds;
+        } catch (ReflectiveOperationException exception) {
+            plugin.getLogger().log(Level.WARNING, "FabledSkyblock shop permission check failed", exception);
+            return false;
         }
-        return true;
     }
 
     /**
@@ -114,9 +171,7 @@ public class FabledIntegration extends AbstractQSIntegratedPlugin {
      */
     @Override
     public boolean canDeleteShopHere(@NotNull Player player, @NotNull Location location) {
-        Island island = SkyBlockAPI.getIslandManager().getIslandAtLocation(location);
-        if (island == null) return whitelist;
-        return this.islandRoleList.contains(island.getRole(player));
+        return canCreateShopHere(player, location);
     }
 
     /**
