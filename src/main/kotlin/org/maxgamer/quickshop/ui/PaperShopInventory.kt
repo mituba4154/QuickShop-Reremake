@@ -30,14 +30,15 @@ internal class PaperShopInventory(private val plugin: QuickShop) : ShopInventory
     private val viewing = ConcurrentHashMap<UUID, Session>()
     private val entering = ConcurrentHashMap<UUID, InputRequest>()
 
-    override fun open(player: Player, screen: ShopScreen, submit: (String, String) -> Boolean,
+    override fun open(player: Player, screen: ShopScreen, isCurrent: () -> Boolean, submit: (String, String) -> Boolean,
                       cancel: () -> Unit, failed: (Throwable?) -> Unit) {
         entering.remove(player.uniqueId)?.session?.cancel?.invoke()
-        val session = Session(player.uniqueId, screen, submit, cancel)
+        val session = Session(player.uniqueId, screen, isCurrent, submit, cancel)
         if (!show(player, session)) failed(null)
     }
 
     private fun show(player: Player, session: Session): Boolean {
+        if (!session.isCurrent()) return false
         val screen = session.screen
         val inputSlot = if (screen.input == null) -1 else screen.actions.size
         val detailsSlot = screen.actions.size + if (screen.input == null) 0 else 1
@@ -80,7 +81,7 @@ internal class PaperShopInventory(private val plugin: QuickShop) : ShopInventory
         event.isCancelled = true
         val player = event.whoClicked as? Player ?: return
         val session = holder.session
-        if (wasCancelled || viewing[player.uniqueId] !== session || session.playerId != player.uniqueId
+        if (wasCancelled || !session.isCurrent() || viewing[player.uniqueId] !== session || session.playerId != player.uniqueId
             || event.click !in setOf(ClickType.LEFT, ClickType.RIGHT)) return
         val slot = event.rawSlot
         val button = session.screen.actions.getOrNull(slot)
@@ -105,7 +106,8 @@ internal class PaperShopInventory(private val plugin: QuickShop) : ShopInventory
     private fun requestInput(player: Player, holder: ScreenHolder, input: ShopInput) {
         val session = holder.session
         player.scheduler.run(plugin, {
-            if (player.openInventory.topInventory.getHolder(false) !== holder || !viewing.remove(player.uniqueId, session)) return@run
+            if (!session.isCurrent() || player.openInventory.topInventory.getHolder(false) !== holder
+                || !viewing.remove(player.uniqueId, session)) return@run
             player.closeInventory()
             val request = InputRequest(session, input.maxLength)
             entering[player.uniqueId] = request
@@ -120,10 +122,15 @@ internal class PaperShopInventory(private val plugin: QuickShop) : ShopInventory
     fun handleChat(player: Player, input: String): Boolean {
         val playerId = player.uniqueId
         val request = entering[playerId] ?: return false
+        if (!request.session.isCurrent()) {
+            entering.remove(playerId, request)
+            return false
+        }
         if (!request.received.compareAndSet(false, true)) return true
         player.scheduler.run(plugin, {
             if (!entering.remove(playerId, request)) return@run
             val session = request.session
+            if (!session.isCurrent()) return@run
             if (input.equals("cancel", true)) {
                 session.cancel()
                 return@run
@@ -183,7 +190,7 @@ internal class PaperShopInventory(private val plugin: QuickShop) : ShopInventory
         entering.clear()
     }
 
-    private class Session(val playerId: UUID, val screen: ShopScreen,
+    private class Session(val playerId: UUID, val screen: ShopScreen, val isCurrent: () -> Boolean,
                           val submit: (String, String) -> Boolean, val cancel: () -> Unit) {
         var input: String = screen.input?.default.orEmpty()
     }

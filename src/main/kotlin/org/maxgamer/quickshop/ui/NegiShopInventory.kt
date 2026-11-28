@@ -41,7 +41,7 @@ internal class NegiShopInventory(private val plugin: QuickShop) : ShopInventoryR
         }
     }
 
-    override fun open(player: Player, screen: ShopScreen, submit: (String, String) -> Boolean,
+    override fun open(player: Player, screen: ShopScreen, isCurrent: () -> Boolean, submit: (String, String) -> Boolean,
                       cancel: () -> Unit, failed: (Throwable?) -> Unit) {
         val documentId = UiDocumentId.of("quickshop", screen.id)
         documents.add(documentId)
@@ -63,12 +63,12 @@ internal class NegiShopInventory(private val plugin: QuickShop) : ShopInventoryR
         }
         val listener = object : UiSessionListener {
             override fun onInteraction(interaction: UiInteraction) {
-                if (ended.get() || interaction.playerId() != playerId || interaction.documentId() != documentId
+                if (ended.get() || !isCurrent() || interaction.playerId() != playerId || interaction.documentId() != documentId
                     || interaction.revision() != document.revision() || !interaction.interactionType().isPrimary) return
                 val button = buttons[interaction.elementId()]?.takeIf { it.enabled } ?: return
                 val value = interaction.input("value").orElse("")
                 player.scheduler.run(plugin, {
-                    if (ended.get()) return@run
+                    if (ended.get() || !isCurrent()) return@run
                     val active = try {
                         service.activeSession(playerId).orElse(null)
                     } catch (failure: RuntimeException) {

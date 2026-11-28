@@ -30,6 +30,7 @@ internal interface ShopInventoryRenderer {
     fun open(
         player: Player,
         screen: ShopScreen,
+        isCurrent: () -> Boolean,
         submit: (String, String) -> Boolean,
         cancel: () -> Unit,
         failed: (Throwable?) -> Unit

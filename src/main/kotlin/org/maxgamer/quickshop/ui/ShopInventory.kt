@@ -27,12 +27,21 @@ internal class ShopInventory(private val plugin: QuickShop) {
     private val legacy = LegacyComponentSerializer.legacySection()
     private val paper = PaperShopInventory(plugin)
     private val sessions = ConcurrentHashMap<UUID, Runnable>()
+    @Volatile
     private var negi: ShopInventoryRenderer? = null
 
     fun initialize() {
-        Bukkit.getPluginManager().registerEvents(paper, plugin)
-        if (!Bukkit.getPluginManager().isPluginEnabled("NegiLib")) return
+        val plugins = Bukkit.getPluginManager()
+        plugins.registerEvents(paper, plugin)
+        val optionalPlugin = plugins.getPlugin("NegiLib")?.takeIf { it.isEnabled } ?: return
         try {
+            val registered = Bukkit.getServicesManager().getRegistrations(optionalPlugin).any {
+                it.service.name == "org.mituba01.negilib.api.NegiLibService"
+            }
+            if (!registered) {
+                plugin.logger.warning("NegiLib did not register its UI service. Using the Paper inventory.")
+                return
+            }
             val adapter = Class.forName("org.maxgamer.quickshop.ui.NegiShopInventory", true, javaClass.classLoader)
             negi = adapter.getConstructor(QuickShop::class.java).newInstance(plugin) as ShopInventoryRenderer
             plugin.logger.info("NegiLib inventory UI is ready.")
@@ -183,7 +192,7 @@ internal class ShopInventory(private val plugin: QuickShop) {
         fun render(renderer: ShopInventoryRenderer, failed: (Throwable?) -> Unit) {
             if (sessions[playerId] !== token || !player.isOnline) return
             try {
-                renderer.open(player, screen, ::submit, ::cancelCurrent, failed)
+                renderer.open(player, screen, { sessions[playerId] === token }, ::submit, ::cancelCurrent, failed)
             } catch (failure: RuntimeException) {
                 failed(failure)
             } catch (failure: LinkageError) {
@@ -199,9 +208,11 @@ internal class ShopInventory(private val plugin: QuickShop) {
             val optional = negi?.takeIf { Bukkit.getPluginManager().isPluginEnabled("NegiLib") }
             if (optional == null) paperFallback() else render(optional) { failure ->
                 if (failure != null) plugin.logger.log(Level.WARNING, "NegiLib rendering failed. Using the Paper inventory.", failure)
-                if (plugin.isEnabled) player.scheduler.run(plugin, { paperFallback() }, ::cancelCurrent)
+                if (!plugin.isEnabled || player.scheduler.run(plugin, { paperFallback() }, ::cancelCurrent) == null) {
+                    cancelCurrent()
+                }
             }
-        }, ::cancelCurrent)
+        }, ::cancelCurrent) ?: cancelCurrent()
     }
 
     private fun text(player: Player, key: String, vararg arguments: String): Component =
