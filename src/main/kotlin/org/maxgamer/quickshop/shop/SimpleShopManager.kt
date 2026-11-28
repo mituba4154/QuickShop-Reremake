@@ -44,7 +44,6 @@ import org.maxgamer.quickshop.api.event.QSHandleChatEvent
 import org.maxgamer.quickshop.api.event.ShopCreateEvent
 import org.maxgamer.quickshop.api.event.ShopPreCreateEvent
 import org.maxgamer.quickshop.api.event.ShopPurchaseEvent
-import org.maxgamer.quickshop.api.event.ShopSuccessPurchaseEvent
 import org.maxgamer.quickshop.api.event.ShopTaxEvent
 import org.maxgamer.quickshop.api.shop.Info
 import org.maxgamer.quickshop.api.shop.PriceLimiter
@@ -57,6 +56,9 @@ import org.maxgamer.quickshop.api.shop.ShopType
 import org.maxgamer.quickshop.economy.Trader
 import org.maxgamer.quickshop.integration.SimpleIntegrationManager
 import org.maxgamer.quickshop.localization.LocalizedMessagePair
+import org.maxgamer.quickshop.shop.trade.OwnerThreads
+import org.maxgamer.quickshop.shop.trade.TradeCoordinator
+import org.maxgamer.quickshop.shop.trade.TradeKind
 import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.MsgUtil
@@ -76,7 +78,8 @@ import kotlin.math.floor
  * Manage a lot of shops.
  *
  * 取引（[actionTrade] → [actionBuy]/[actionSell]）はチャット・コマンド・NegiLib インベントリのどの経路からも
- * [handleActionInput] を通り、プレイヤーとショップの両方を所有するスレッド上で同期的に完結させる。
+ * [handleActionInput] を通り、[TradeCoordinator] の段階的な処理（プレイヤー段・ショップ段・経済段）で進む。
+ * Folia でプレイヤーとショップが別リージョンにあっても取引でき、Paper では従来どおり同じティックで完結する。
  */
 class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable {
     /**
@@ -94,8 +97,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      */
     override val actions: MutableMap<UUID, Info> = ConcurrentHashMap()
 
-    // 取引実行中のショップ（ランタイム ID）。再入による二重取引を防ぐ
-    private val tradingShops: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
+    /** 段階的な取引の進行役（ショップ単位・プレイヤー単位の排他、ジャーナル、受け取り待ちを含む） */
+    val tradeCoordinator = TradeCoordinator(plugin, this)
     private val shopRuntimeUUIDCaching: Cache<UUID, Shop> = CacheBuilder.newBuilder()
         .expireAfterAccess(10, TimeUnit.MINUTES)
         .maximumSize(50)
@@ -402,16 +405,20 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         val process = Runnable {
             if (!p.isOnline || !actions.remove(p.uniqueId, info)) return@Runnable
             val location = info.location
-            // プレイヤーがショップの近く（同じリージョン）にいる場合だけ、このスレッドで両方を扱える
-            if (!location.isWorldLoaded || !Bukkit.isOwnedByCurrentRegion(location) || location.world != p.world ||
-                location.distanceSquared(p.location) > 25
-            ) {
+            // 距離はプレイヤーのスレッドで確かめる（ショップから 5 ブロック以内）。リージョンが違うことだけでは断らない
+            if (!location.isWorldLoaded || location.world != p.world || location.distanceSquared(p.location) > 25) {
                 plugin.text().of(p, "not-looking-at-shop").send()
                 return@Runnable
             }
             when (info.action) {
-                ShopAction.CREATE -> actionCreate(p, info, finalMessage)
-                ShopAction.CREATE_TYPE_INPUT -> selectCreateType(p, info, finalMessage)
+                ShopAction.CREATE, ShopAction.CREATE_TYPE_INPUT -> {
+                    // 作成はブロック・保護プラグインの確認でプレイヤーと位置を同時に扱うため、同じリージョンにいる場合に限る
+                    if (!Bukkit.isOwnedByCurrentRegion(location)) {
+                        plugin.text().of(p, "not-looking-at-shop").send()
+                        return@Runnable
+                    }
+                    if (info.action == ShopAction.CREATE) actionCreate(p, info, finalMessage) else selectCreateType(p, info, finalMessage)
+                }
                 ShopAction.BUY -> actionTrade(p, info, finalMessage)
                 else -> Unit
             }
@@ -528,68 +535,13 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     /**
      * プレイヤーがショップ（買い取りショップ）へ売る取引。
+     *
+     * 段階的に進むため、この呼び出しから戻った時点で取引が終わっているとは限らない（Paper では通常その場で終わる）。
+     * [buyerInventory] がプレイヤー本人のものならプレイヤーのスレッド、独自のインベントリならショップのスレッドで扱う。
      */
     fun actionBuy(buyer: UUID, buyerInventory: Inventory, eco: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
         Util.ensureThread(false)
-        runExclusiveTrade(buyer, shop) { buyLocked(buyer, buyerInventory, eco, info, shop, amount) }
-    }
-
-    private fun buyLocked(buyer: UUID, buyerInventory: Inventory, eco: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
-        if (shopIsNotValid(buyer, info, shop)) return
-        if (!isValidTradeAmount(amount, shop.item.amount)) {
-            plugin.text().of(buyer, if (amount < 1) "negative-amount" else "purchase-failed").send()
-            return
-        }
-        val space = shop.remainingSpace.let { if (it == -1) 10000 else it }
-        if (space < amount) {
-            plugin.text().of(buyer, "shop-has-no-space", space.toString(), MsgUtil.getTranslateText(shop.item)).send()
-            return
-        }
-        val count = Util.countItems(buyerInventory, shop)
-        if (amount > count) {
-            plugin.text().of(buyer, "you-dont-have-that-many-items", count.toString(), MsgUtil.getTranslateText(shop.item)).send()
-            return
-        }
-
-        // 買い取り: ショップ所有者 -> プレイヤー
-        val taxModifier = getTax(shop, buyer)
-        val total = purchaseTotal(shop, buyer, buyerInventory, amount, taxModifier) ?: return
-        val world = shop.location.world
-        val builder = EconomyTransaction.builder()
-            .core(eco)
-            .amount(total)
-            .taxModifier(taxModifier)
-            .taxAccount(taxAccountFor(shop))
-            .currency(shop.currency)
-            .world(world)
-            .to(buyer)
-        val transaction = builder.from(if (paysOwner(shop)) shop.owner else null).build()
-        if (!transaction.failSafeCommit()) {
-            if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
-                plugin.text().of(buyer, "the-owner-cant-afford-to-buy-from-you",
-                    format(total, world, shop.currency).orEmpty(),
-                    format(eco.getBalance(shop.owner, world, shop.currency), world, shop.currency).orEmpty()).send()
-            } else {
-                plugin.text().of(buyer, "purchase-failed").send()
-                plugin.logger.severe("EconomyTransaction Failed, last error:" + transaction.lastError)
-                plugin.logger.severe("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.")
-            }
-            return
-        }
-
-        val player = plugin.server.getPlayer(buyer)
-        if (!completeTradeItems(shop, info, buyer, buyerInventory, player, amount, false, transaction)) return
-
-        // 所有者へ通知
-        notifyStaff(shop, LocalizedMessagePair.of("player-sold-to-your-store",
-            player?.name ?: buyer.toString(), amount.toString(), MsgUtil.getTranslateText(shop.item)))
-        if (space == amount) {
-            notifyStaff(shop, LocalizedMessagePair.of("shop-out-of-space",
-                shop.location.blockX.toString(), shop.location.blockY.toString(), shop.location.blockZ.toString()))
-        }
-        sendSellSuccess(buyer, shop, amount, total)
-        plugin.server.pluginManager.callEvent(ShopSuccessPurchaseEvent(shop, buyer, buyerInventory, amount, total, taxModifier))
-        shop.setSignText()
+        tradeCoordinator.start(TradeKind.PLAYER_SELLS, buyer, buyerInventory, eco, info, shop, amount)
     }
 
     @Deprecated("Use actionBuy(UUID, Inventory, AbstractEconomy, Info, Shop, int).")
@@ -776,82 +728,18 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     }
 
     /**
-     * プレイヤーがショップ（販売ショップ）から買う取引。
+     * プレイヤーがショップ（販売ショップ）から買う取引。段階的に進む点は [actionBuy] と同じ。
      */
     fun actionSell(seller: UUID, sellerInventory: Inventory, eco: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
         Util.ensureThread(false)
-        runExclusiveTrade(seller, shop) { sellLocked(seller, sellerInventory, eco, info, shop, amount) }
+        tradeCoordinator.start(TradeKind.PLAYER_BUYS, seller, sellerInventory, eco, info, shop, amount)
     }
 
-    private fun sellLocked(seller: UUID, sellerInventory: Inventory, eco: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
-        if (shopIsNotValid(seller, info, shop)) return
-        if (!isValidTradeAmount(amount, shop.item.amount)) {
-            plugin.text().of(seller, if (amount < 1) "negative-amount" else "purchase-failed").send()
-            return
-        }
-        val stock = shop.remainingStock.let { if (it == -1) 10000 else it }
-        if (stock < amount) {
-            plugin.text().of(seller, "shop-stock-too-low", stock.toString(), MsgUtil.getTranslateText(shop.item)).send()
-            return
-        }
-        val playerSpace = Util.countSpace(sellerInventory, shop)
-        if (amount > playerSpace) {
-            plugin.text().of(seller, "not-enough-space", playerSpace.toString()).send()
-            return
-        }
-
-        // 販売: プレイヤー -> ショップ所有者
-        val taxModifier = getTax(shop, seller)
-        val total = purchaseTotal(shop, seller, sellerInventory, amount, taxModifier) ?: return
-        val world = shop.location.world
-        val builder = EconomyTransaction.builder()
-            .allowLoan(plugin.config.getBoolean("shop.allow-economy-loan", false))
-            .core(eco)
-            .from(seller)
-            .amount(total)
-            .taxModifier(taxModifier)
-            .taxAccount(taxAccountFor(shop))
-            .world(world)
-            .currency(shop.currency)
-        val transaction = builder.to(if (paysOwner(shop)) shop.owner else null).build()
-        if (!transaction.failSafeCommit()) {
-            if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
-                plugin.text().of(seller, "you-cant-afford-to-buy",
-                    format(total, world, shop.currency).orEmpty(),
-                    format(eco.getBalance(seller, world, shop.currency), world, shop.currency).orEmpty()).send()
-            } else {
-                plugin.text().of(seller, "purchase-failed").send()
-                plugin.logger.severe("EconomyTransaction Failed, last error:" + transaction.lastError)
-            }
-            return
-        }
-
-        val player = plugin.server.getPlayer(seller)
-        if (!completeTradeItems(shop, info, seller, sellerInventory, player, amount, true, transaction)) return
-
-        val traderName = player?.name ?: seller.toString()
-        val itemCount = (amount * shop.item.amount).toString()
-        val ownerIncome = formatter.format(CalculateUtil.multiply(CalculateUtil.subtract(1.0, taxModifier), total), shop)
-        val message = if (plugin.config.getBoolean("show-tax")) {
-            LocalizedMessagePair.of("player-bought-from-your-store-tax", traderName, itemCount,
-                MsgUtil.getTranslateText(shop.item), ownerIncome,
-                formatter.format(CalculateUtil.multiply(taxModifier, total), shop))
-        } else {
-            LocalizedMessagePair.of("player-bought-from-your-store", traderName, itemCount,
-                MsgUtil.getTranslateText(shop.item), ownerIncome)
-        }
-        notifyStaff(shop, message)
-        if (stock == amount) {
-            notifyStaff(shop, LocalizedMessagePair.of("shop-out-of-stock",
-                shop.location.blockX.toString(), shop.location.blockY.toString(), shop.location.blockZ.toString(),
-                MsgUtil.getTranslateText(shop.item)))
-        }
-        sendPurchaseSuccess(seller, shop, amount, total)
-        plugin.server.pluginManager.callEvent(ShopSuccessPurchaseEvent(shop, seller, sellerInventory, amount, total, taxModifier))
-    }
-
-    /** 取引額を計算し、アドオンによる変更後も有効な値か確かめる。無効なら通知して null を返す */
-    private fun purchaseTotal(shop: Shop, trader: UUID, inventory: Inventory, amount: Int, taxModifier: Double): Double? {
+    /**
+     * 取引額を計算し、アドオンによる変更後も有効な値か確かめる。無効なら通知して null を返す。
+     * ショップのスレッドで呼ぶ（ShopPurchaseEvent を発火する）。
+     */
+    internal fun purchaseTotal(shop: Shop, trader: UUID, inventory: Inventory, amount: Int, taxModifier: Double): Double? {
         val total = CalculateUtil.multiply(amount.toDouble(), shop.price)
         if (!total.isFinite() || !taxModifier.isFinite() || taxModifier < 0 || taxModifier >= 1) {
             plugin.text().of(trader, "purchase-failed").send()
@@ -868,85 +756,20 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         return adjusted
     }
 
-    private fun taxAccountFor(shop: Shop): Trader? =
+    /** ショップのスレッドで呼ぶ（ShopTaxAccountGettingEvent を発火することがある） */
+    internal fun taxAccountFor(shop: Shop): Trader? =
         shop.taxAccount?.let { Trader.adapt(PlayerFinder.findOfflinePlayerByUUID(it)) } ?: cacheTaxAccount
 
     /** 無制限ショップは設定で許可された場合だけ所有者の口座を使う */
-    private fun paysOwner(shop: Shop): Boolean =
+    internal fun paysOwner(shop: Shop): Boolean =
         !shop.isUnlimited || plugin.config.getBoolean("shop.pay-unlimited-shop-owners")
 
-    private fun notifyStaff(shop: Shop, message: LocalizedMessagePair) {
+    internal fun notifyStaff(shop: Shop, message: LocalizedMessagePair) {
         val container = ShopTransactionMessageContainer.ofLocalizedMessageWithItem(message, Util.serialize(shop.item), null)
         MsgUtil.send(shop, shop.owner, container)
         if (plugin.config.getBoolean("shop.sending-stock-message-to-staffs")) {
             for (staff in shop.moderator.staffs) MsgUtil.send(shop, staff, container)
         }
-    }
-
-    /**
-     * 取引はショップのリージョンスレッドで、取引者のインベントリも同じスレッドが所有している場合だけ実行する。
-     * 同じショップへの取引がイベントリスナー等から再入した場合は二重取引を防ぐため拒否する。
-     */
-    private fun runExclusiveTrade(trader: UUID, shop: Shop, trade: () -> Unit) {
-        val location = shop.location
-        val player = plugin.server.getPlayer(trader)
-        if (!location.isWorldLoaded || !Bukkit.isOwnedByCurrentRegion(location) ||
-            (player != null && !Bukkit.isOwnedByCurrentRegion(player))
-        ) {
-            plugin.text().of(trader, "not-looking-at-shop").send()
-            return
-        }
-        val key = shop.runtimeRandomUniqueId
-        if (!tradingShops.add(key)) {
-            plugin.text().of(trader, "purchase-failed").send()
-            return
-        }
-        try {
-            trade()
-        } finally {
-            tradingShops.remove(key)
-        }
-    }
-
-    /**
-     * 決済後にアイテムを移動する。移動できなかった場合（ショップの削除・差し替えを含む）は決済を取り消す。
-     */
-    private fun completeTradeItems(
-        shop: Shop, info: Info, trader: UUID, inventory: Inventory, player: Player?, amount: Int,
-        playerReceives: Boolean, transaction: EconomyTransaction
-    ): Boolean {
-        var moved = false
-        try {
-            if (!shop.isDeleted && !info.hasChanged(shop)) {
-                if (shop is ContainerShop) {
-                    moved = ShopInventoryTransfer.move(shop, inventory, amount, playerReceives, plugin.logger)
-                } else {
-                    val dropLocation = player?.location ?: shop.location
-                    if (playerReceives) {
-                        shop.sell(trader, inventory, dropLocation, amount)
-                    } else {
-                        shop.buy(trader, inventory, dropLocation, amount)
-                    }
-                    moved = true
-                }
-            }
-        } catch (failure: RuntimeException) {
-            plugin.logger.log(Level.WARNING, "Item transfer failed for shop at ${shop.location}", failure)
-        }
-        if (!moved) {
-            try {
-                if (!transaction.compensateCompletedTransaction()) {
-                    plugin.logger.severe("Could not fully reverse payment for a failed item transfer at ${shop.location}")
-                }
-            } catch (failure: RuntimeException) {
-                plugin.logger.log(Level.SEVERE, "Could not reverse payment for shop at ${shop.location}", failure)
-            }
-            plugin.text().of(trader, "purchase-failed").send()
-            return false
-        }
-        shop.setSignText()
-        if (shop is ContainerShop) shop.attachedShop?.setSignText()
-        return true
     }
 
     /**
@@ -958,7 +781,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      */
     override fun sendPurchaseSuccess(purchaser: UUID, shop: Shop, amount: Int, total: Double) {
         val sender = Bukkit.getPlayer(purchaser) ?: return
-        sendTradeResult(sender, shop, amount, total, "menu.successful-purchase", emptyList())
+        showTradeResult(sender, shop, amount, total, "menu.successful-purchase", emptyList())
     }
 
     override fun sendSellSuccess(seller: UUID, shop: Shop, amount: Int, total: Double) {
@@ -974,10 +797,11 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                 }
             }
         }
-        sendTradeResult(sender, shop, amount, total, "menu.successfully-sold", details)
+        showTradeResult(sender, shop, amount, total, "menu.successfully-sold", details)
     }
 
-    private fun sendTradeResult(player: Player, shop: Shop, quantity: Int, total: Double, title: String, details: List<String>) {
+    /** 取引結果の画面を開く。プレイヤーのスレッドで呼ぶ */
+    internal fun showTradeResult(player: Player, shop: Shop, quantity: Int, total: Double, title: String, details: List<String>) {
         val item = shop.item
         val lines = ArrayList<String>(details.size + 1)
         lines += plugin.text().of(player, "menu.item-name-and-price", (quantity.toLong() * item.amount).toString(),
@@ -990,9 +814,6 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         val available = if (shop.isSelling) shop.remainingStock else shop.remainingSpace
         NegiShopInventory.openProduct(plugin, p, shop, format(shop.price, shop), available)
     }
-
-    private fun isValidTradeAmount(quantity: Int, bundleSize: Int): Boolean =
-        quantity > 0 && bundleSize > 0 && quantity <= Int.MAX_VALUE / bundleSize
 
     override fun shopIsNotValid(uuid: UUID, info: Info, shop: Shop): Boolean =
         shopIsNotValid(plugin.server.getPlayer(uuid), info, shop)
@@ -1019,6 +840,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     /**
      * 入力された数量（または「全部」を表す語）を、実行時点のサーバー側の状態で解釈して取引する。
+     * プレイヤーのスレッドで呼ぶ。ブロックや在庫はショップのスレッドで確かめる。
      */
     private fun actionTrade(p: Player, info: Info, message: String) {
         Util.ensureThread(false)
@@ -1031,15 +853,16 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             MsgUtil.sendDirectMessage(p, "Error: Economy system not loaded, type /qs main command to get details.")
             return
         }
+        // 連携プラグインの判定は各プラグインが管理する保護領域のデータを読むだけなので、プレイヤーのスレッドで行う
         val result = (plugin.integrationHelper as SimpleIntegrationManager).callIntegrationsCanTrade(p, info.location)
         if (!result.isSuccess) {
             plugin.text().of(p, "integrations-check-failed-trade", result.message).send()
             Util.debugLog("Cancel by integrations.")
             return
         }
-        // 削除・差し替えされていないか、操作したショップを取り直して確かめる
-        val shop = getShop(info.location)
-        if (shop == null || !Util.canBeShop(info.location.block)) {
+        // 削除・差し替えされていないか、操作したショップを取り直して確かめる（ブロックの確認はショップ段で行う）
+        val shop = getShop(info.location, true)
+        if (shop == null) {
             plugin.text().of(p, "chest-was-removed").send()
             return
         }
@@ -1051,21 +874,65 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             plugin.text().of(p, "shop-has-changed").send()
             return
         }
-        val tradeAll = message.equals(plugin.config.getString("shop.word-for-trade-all-items", "all"), ignoreCase = true)
-        when {
-            shop.isBuying -> {
-                val amount = parseAmount(p, message) ?: (if (tradeAll) amountToSellAll(p, eco, shop) else null) ?: return
-                actionBuy(p.uniqueId, p.inventory, eco, info, shop, amount)
-            }
-            shop.isSelling -> {
-                val amount = parseAmount(p, message) ?: (if (tradeAll) amountToBuyAll(p, eco, shop) else null) ?: return
-                actionSell(p.uniqueId, p.inventory, eco, info, shop, amount)
-            }
-            else -> {
-                plugin.text().of(p, "shop-purchase-cancelled").send()
-                plugin.logger.warning("Shop data broken? Loc:${shop.location}")
-            }
+        if (!shop.isBuying && !shop.isSelling) {
+            plugin.text().of(p, "shop-purchase-cancelled").send()
+            plugin.logger.warning("Shop data broken? Loc:${shop.location}")
+            return
         }
+        val amount = parseAmount(p, message)
+        if (amount != null) {
+            trade(p, eco, info, shop, amount)
+            return
+        }
+        if (message.equals(plugin.config.getString("shop.word-for-trade-all-items", "all"), ignoreCase = true)) {
+            resolveTradeAll(p, eco, info, shop)
+        }
+    }
+
+    private fun trade(p: Player, eco: AbstractEconomy, info: Info, shop: Shop, amount: Int) {
+        if (shop.isBuying) {
+            actionBuy(p.uniqueId, p.inventory, eco, info, shop, amount)
+        } else {
+            actionSell(p.uniqueId, p.inventory, eco, info, shop, amount)
+        }
+    }
+
+    /**
+     * 「全部」の数量を、ショップ段（在庫・空き）→ 経済段（残高）→ プレイヤー段（所持数・空き）の順に求めてから取引する。
+     */
+    private fun resolveTradeAll(p: Player, eco: AbstractEconomy, info: Info, shop: Shop) {
+        val playerId = p.uniqueId
+        val location = info.location
+        val buying = shop.isBuying
+        OwnerThreads.atLocation(plugin, location, {
+            if (shop.isDeleted || getShop(location, true) !== shop || !Util.canBeShop(location.block)) {
+                plugin.text().of(playerId, "chest-was-removed").send()
+                return@atLocation
+            }
+            if (info.hasChanged(shop)) {
+                plugin.text().of(playerId, "shop-has-changed").send()
+                return@atLocation
+            }
+            val shopSide = if (buying) Util.countSpace((shop as? ContainerShop)?.inventory, shop) else shop.remainingStock
+            val world = location.world
+            val currency = shop.currency
+            val account = if (buying) shop.owner else playerId
+            plugin.economyDispatcher.submit("balance for trading all items") { eco.getBalance(account, world, currency) }
+                .whenComplete { balance, failure ->
+                    if (failure != null || balance == null) {
+                        plugin.text().of(playerId, "purchase-failed").send()
+                        return@whenComplete
+                    }
+                    OwnerThreads.forPlayer(plugin, playerId, { player ->
+                        val amount = if (buying) {
+                            amountToSellAll(player, shop, shopSide, balance)
+                        } else {
+                            amountToBuyAll(player, shop, shopSide, balance)
+                        }
+                        if (amount != null) trade(player, eco, info, shop, amount)
+                    }, {})
+                }
+        }, { plugin.text().of(playerId, "chest-was-removed").send() })
     }
 
     /**
@@ -1088,19 +955,16 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         }
     }
 
-    /** 買い取りショップへ「全部」売る場合の数量。売れない場合は理由を通知して null */
-    private fun amountToSellAll(p: Player, eco: AbstractEconomy, shop: Shop): Int? {
-        val shopHaveSpaces = Util.countSpace((shop as ContainerShop).inventory, shop)
+    /** 買い取りショップへ「全部」売る場合の数量。売れない場合は理由を通知して null（プレイヤーのスレッドで呼ぶ） */
+    private fun amountToSellAll(p: Player, shop: Shop, shopHaveSpaces: Int, ownerBalance: Double): Int? {
         val invHaveItems = Util.countItems(p.inventory, shop)
         val world = shop.location.world
-        val ownerBalance = eco.getBalance(shop.owner, world, shop.currency)
         val ownerCanAfford = if (shop.price != 0.0) (ownerBalance / shop.price).toInt() else Int.MAX_VALUE
         val amount = if (shop.isAlwaysCountingContainer || !shop.isUnlimited) {
             minOf(shopHaveSpaces, invHaveItems, ownerCanAfford)
         } else {
             // 無制限ショップでも所有者へ支払う設定なら、所有者の残高で上限を決める
-            val items = Util.countItems(p.inventory, shop)
-            if (plugin.config.getBoolean("shop.pay-unlimited-shop-owners")) minOf(items, ownerCanAfford) else items
+            if (plugin.config.getBoolean("shop.pay-unlimited-shop-owners")) minOf(invHaveItems, ownerCanAfford) else invHaveItems
         }
         if (amount >= 1) return amount
         when {
@@ -1114,20 +978,18 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         return null
     }
 
-    /** 販売ショップから「全部」買う場合の数量。買えない場合は理由を通知して null */
-    private fun amountToBuyAll(p: Player, eco: AbstractEconomy, shop: Shop): Int? {
-        val shopHaveItems = shop.remainingStock
+    /** 販売ショップから「全部」買う場合の数量。買えない場合は理由を通知して null（プレイヤーのスレッドで呼ぶ） */
+    private fun amountToBuyAll(p: Player, shop: Shop, shopHaveItems: Int, balance: Double): Int? {
         val invHaveSpaces = Util.countSpace(p.inventory, shop)
         val counted = shop.isAlwaysCountingContainer || !shop.isUnlimited
         // 無制限ショップは在庫ではなく空きスロットだけで決める
         var amount = if (counted) minOf(shopHaveItems, invHaveSpaces) else invHaveSpaces
         val price = shop.price
         val world = shop.location.world
-        val balance = eco.getBalance(p.uniqueId, world, shop.currency)
         amount = minOf(amount, floor(balance / price).toInt())
         if (amount >= 1) return amount
         when {
-            counted && shopHaveItems < 1 -> plugin.text().of(p, "shop-stock-too-low", shop.remainingStock.toString(),
+            counted && shopHaveItems < 1 -> plugin.text().of(p, "shop-stock-too-low", shopHaveItems.toString(),
                 MsgUtil.getTranslateText(shop.item)).send()
             invHaveSpaces <= 0 -> plugin.text().of(p, "not-enough-space", invHaveSpaces.toString()).send()
             else -> plugin.text().of(p, "you-cant-afford-to-buy", format(price, world, shop.currency).orEmpty(),

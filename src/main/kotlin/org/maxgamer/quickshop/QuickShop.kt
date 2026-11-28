@@ -605,11 +605,15 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (::calendarWatcher.isInitialized) {
             calendarWatcher.stop()
         }
-        // 実行前の経済処理は実行しない（無効化後にタスクを動かさない）
+        // 進行中の取引は新しい段階を動かさず、実行前の経済処理も実行しない（無効化後にタスクを動かさない）。
+        // そのうえで取引を「中断」としてジャーナルに記録する。他のリージョンには触れない
+        val coordinator = if (::shopManagerImpl.isInitialized) shopManagerImpl.tradeCoordinator else null
+        coordinator?.beginShutdown()
         val cancelledEconomyCalls = economyDispatcher.stop()
         if (cancelledEconomyCalls > 0) {
             logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
         }
+        coordinator?.abortActive()
         Bukkit.getGlobalRegionScheduler().cancelTasks(this)
         Bukkit.getAsyncScheduler().cancelTasks(this)
 
@@ -832,6 +836,8 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         registerCustomCommands()
 
         shopManagerImpl = SimpleShopManager(this)
+        // 前回の停止・クラッシュで終わらなかった取引の確認と、取引記録の開始
+        shopManagerImpl.tradeCoordinator.open()
 
         permissionChecker = PermissionChecker(this)
         loadLimits()
@@ -1640,11 +1646,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         this.bootError = bootError
         if (unregisterListeners) {
             HandlerList.unregisterAll(this)
-        }
-        // 実行前の経済処理は実行しない（無効化後にタスクを動かさない）
-        val cancelledEconomyCalls = economyDispatcher.stop()
-        if (cancelledEconomyCalls > 0) {
-            logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
         }
         Bukkit.getGlobalRegionScheduler().cancelTasks(this)
         Bukkit.getAsyncScheduler().cancelTasks(this)

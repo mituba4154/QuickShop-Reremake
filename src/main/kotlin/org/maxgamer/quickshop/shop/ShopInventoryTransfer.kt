@@ -21,6 +21,7 @@ package org.maxgamer.quickshop.shop
 
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.maxgamer.quickshop.api.shop.Shop
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -79,6 +80,65 @@ internal object ShopInventoryTransfer {
                 restore(source, sourceBefore, logger)
             }
         }
+    }
+
+    /**
+     * 段階的な取引の預かり（escrow）用。[inventory] から [shop] の商品を [units] 個取り出して返す。
+     * 足りなければ何も変えずに null を返す。インベントリを所有するスレッドで呼ぶこと。
+     */
+    @JvmStatic
+    fun take(shop: Shop, inventory: Inventory, units: Int): List<ItemStack>? {
+        if (units <= 0) return null
+        val after = snapshot(inventory)
+        val taken = mutableListOf<ItemStack>()
+        var remaining = units
+        for (slot in after.indices) {
+            val stack = after[slot] ?: continue
+            if (stack.type.isAir || stack.amount <= 0 || !shop.matches(stack)) continue
+            val moved = minOf(remaining, stack.amount)
+            taken += stack.clone().apply { amount = moved }
+            stack.amount -= moved
+            if (stack.amount == 0) after[slot] = null
+            remaining -= moved
+            if (remaining == 0) break
+        }
+        if (remaining != 0) return null
+        inventory.storageContents = after
+        return taken
+    }
+
+    /**
+     * [items] をすべて [inventory] へ入れる。一部でも入らなければ元に戻して false を返す。
+     * インベントリを所有するスレッドで呼ぶこと。
+     */
+    @JvmStatic
+    fun put(inventory: Inventory, items: List<ItemStack>, logger: Logger): Boolean {
+        if (items.isEmpty()) return true
+        val before = snapshot(inventory)
+        var inserted = false
+        try {
+            for (item in items) {
+                if (inventory.addItem(item.clone()).isNotEmpty()) return false
+            }
+            inserted = true
+            return true
+        } finally {
+            if (!inserted) restore(inventory, before, logger)
+        }
+    }
+
+    /** 在庫を数えない無制限ショップ用に、商品の見本から [units] 個分のスタックを作る */
+    @JvmStatic
+    fun generate(prototype: ItemStack, units: Int): List<ItemStack> {
+        val stackLimit = prototype.type.maxStackSize.coerceAtLeast(1)
+        val stacks = mutableListOf<ItemStack>()
+        var remaining = units
+        while (remaining > 0) {
+            val size = minOf(remaining, stackLimit)
+            stacks += prototype.clone().apply { amount = size }
+            remaining -= size
+        }
+        return stacks
     }
 
     private fun snapshot(inventory: Inventory): Array<ItemStack?> =

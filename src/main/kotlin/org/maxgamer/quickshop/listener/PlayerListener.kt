@@ -51,6 +51,7 @@ import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.api.shop.ShopAction
 import org.maxgamer.quickshop.shop.SimpleInfo
 import org.maxgamer.quickshop.shop.SimpleShopManager
+import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.ui.NegiShopInventory
 import org.maxgamer.quickshop.util.GameVersion
 import org.maxgamer.quickshop.util.InteractUtil
@@ -268,17 +269,32 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         shop.setSignText()
         val economy = plugin.economy ?: return
         val selling = shop.isSelling
+        // 在庫・空きはここ（ショップを所有するスレッド）で数え、残高は経済キューで照会してから画面を開く
         val available = if (selling) shop.remainingStock else shop.remainingSpace
         val price = shop.price
         val shopLocation = shop.location
-        val balance = economy.getBalance(if (selling) p.uniqueId else shop.owner, shopLocation.world, shop.currency)
-        val maximum = if (selling) {
-            getPlayerCanBuy(shop, balance, price, p.inventory)
+        val playerId = p.uniqueId
+        val account = if (selling) playerId else shop.owner
+        plugin.economyDispatcher.submit("balance for the trade menu") { economy.getBalance(account, shopLocation.world, shop.currency) }
+            .whenComplete { balance, failure ->
+                if (failure != null || balance == null) {
+                    plugin.text().of(playerId, "purchase-failed").send()
+                    return@whenComplete
+                }
+                OwnerThreads.forPlayer(plugin, playerId, { player -> openTradeMenu(player, shop, available, balance) }, {})
+            }
+    }
+
+    /** プレイヤーのスレッドで取引画面を開く。[available] はショップのスレッドで数えた在庫または空き */
+    private fun openTradeMenu(p: Player, shop: Shop, available: Int, balance: Double) {
+        val price = shop.price
+        val maximum = if (shop.isSelling) {
+            getPlayerCanBuy(shop, balance, price, p.inventory, available)
         } else {
-            getPlayerCanSell(shop, balance, price, p.inventory)
+            getPlayerCanSell(shop, balance, price, p.inventory, available)
         }
         val actions = plugin.shopManager.actions
-        val info: Info = SimpleInfo(shopLocation, ShopAction.BUY, null, null, shop, false)
+        val info: Info = SimpleInfo(shop.location, ShopAction.BUY, null, null, shop, false)
         actions[p.uniqueId] = info
         val manager = plugin.shopManager as SimpleShopManager
         NegiShopInventory.openTrade(plugin, p, shop, manager.format(price, shop), maximum, available,
@@ -286,29 +302,29 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             { actions.remove(p.uniqueId, info) })
     }
 
-    private fun getPlayerCanBuy(shop: Shop, traderBalance: Double, price: Double, playerInventory: Inventory): Int {
+    private fun getPlayerCanBuy(shop: Shop, traderBalance: Double, price: Double, playerInventory: Inventory, remainingStock: Int): Int {
         val isContainerCountingNeeded = shop.isUnlimited && !shop.isAlwaysCountingContainer
         val space = Util.countSpace(playerInventory, shop)
         if (shop.isFreeShop) { // Free shop
-            return if (isContainerCountingNeeded) space else min(shop.remainingStock, space)
+            return if (isContainerCountingNeeded) space else min(remainingStock, space)
         }
         var itemAmount = min(space, floor(traderBalance / price).toInt())
         if (!isContainerCountingNeeded) {
-            itemAmount = min(itemAmount, shop.remainingStock)
+            itemAmount = min(itemAmount, remainingStock)
         }
         return itemAmount.coerceAtLeast(0)
     }
 
-    private fun getPlayerCanSell(shop: Shop, ownerBalance: Double, price: Double, playerInventory: Inventory): Int {
+    private fun getPlayerCanSell(shop: Shop, ownerBalance: Double, price: Double, playerInventory: Inventory, remainingSpace: Int): Int {
         val isContainerCountingNeeded = shop.isUnlimited && !shop.isAlwaysCountingContainer
         var items = Util.countItems(playerInventory, shop)
         if (shop.isFreeShop) {
-            return if (isContainerCountingNeeded) items else min(shop.remainingSpace, items)
+            return if (isContainerCountingNeeded) items else min(remainingSpace, items)
         }
         val ownerCanAfford = (ownerBalance / price).toInt()
         if (!isContainerCountingNeeded) {
             // Amount check player amount and shop empty slot
-            items = min(items, shop.remainingSpace)
+            items = min(items, remainingSpace)
             // Amount check player selling item total cost and the shop owner's balance
             items = min(items, ownerCanAfford)
         } else if (plugin.config.getBoolean("shop.pay-unlimited-shop-owners")) {
@@ -345,6 +361,8 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         val player = e.player
         Util.debugLog("Player " + player.name + " using locale " + player.locale + ": " + plugin.text().of(player, "file-test").forLocale())
         PlayerFinder.updateIfNeeded(player)
+        // 中断した取引で渡せなかったアイテム（受け取り待ち）を渡す
+        (plugin.shopManager as? SimpleShopManager)?.tradeCoordinator?.deliverPending(player)
         // Notify the player any messages they were sent
         if (plugin.config.getBoolean("shop.auto-fetch-shop-messages")) {
             // Run Task later to make sure locale is correct
