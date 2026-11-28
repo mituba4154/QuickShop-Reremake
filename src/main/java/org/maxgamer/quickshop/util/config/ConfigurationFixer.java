@@ -27,7 +27,7 @@ import org.maxgamer.quickshop.QuickShop;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.Objects;
+import java.util.List;
 import java.util.logging.Level;
 
 /**
@@ -59,12 +59,14 @@ public class ConfigurationFixer {
         }
         plugin.getLogger().warning("Fix - Fixing the configuration, this may take a while...");
         for (String key : builtInConfig.getKeys(true)) {
-            Object value = externalConfig.get(key);
+            // 既定値へのフォールバックを避けるため、利用者の設定ファイルに実際に書かれている値だけを見る
+            Object value = externalConfig.isSet(key) ? externalConfig.get(key, null) : null;
             Object buildInValue = builtInConfig.get(key);
-            if (!(value instanceof ConfigurationSection) || !value.getClass().getTypeName().equals(Objects.requireNonNull(buildInValue).getClass().getTypeName())) {
-                plugin.getLogger().warning("Fixing configuration use default value: " + key);
-                plugin.getConfig().set(key, buildInValue);
+            if (buildInValue == null || isCompatible(value, buildInValue)) {
+                continue;
             }
+            plugin.getLogger().warning("Fixing configuration use default value: " + key);
+            externalConfig.set(key, buildInValue);
         }
         plugin.getLogger().info("QuickShop fixed the corrupted parts in configuration that we can found. We recommend you restart the server and make fix apply.");
         externalConfig.set("config-damaged", false);
@@ -75,5 +77,34 @@ public class ConfigurationFixer {
         }
         return true;
     }
-}
 
+    /**
+     * 既存の値が既定値と同じ種類として読めるかを判定する。欠落・種類違いのキーだけを修復対象にし、
+     * 利用者が変更した正常な値は保持する。
+     */
+    private static boolean isCompatible(Object value, Object buildInValue) {
+        if (value == null) {
+            return false;
+        }
+        if (buildInValue instanceof ConfigurationSection) {
+            return value instanceof ConfigurationSection;
+        }
+        if (value instanceof ConfigurationSection) {
+            return false;
+        }
+        if (buildInValue instanceof Number) {
+            return value instanceof Number;
+        }
+        if (buildInValue instanceof List) {
+            return value instanceof List;
+        }
+        if (buildInValue instanceof Boolean) {
+            return value instanceof Boolean;
+        }
+        if (buildInValue instanceof String) {
+            // Bukkit の getString は数値や真偽値も文字列として読めるため互換とみなす
+            return value instanceof String || value instanceof Number || value instanceof Boolean;
+        }
+        return buildInValue.getClass().equals(value.getClass());
+    }
+}
