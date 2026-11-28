@@ -73,6 +73,7 @@ softdepend:
   - FabledSkyblock
 
 api-version: '1.20'
+folia-supported: true
 
 commands:
   qs:
