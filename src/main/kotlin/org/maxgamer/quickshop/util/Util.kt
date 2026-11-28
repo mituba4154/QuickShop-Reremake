@@ -68,9 +68,6 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.sql.SQLException
 import java.text.DecimalFormat
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.util.AbstractMap.SimpleEntry
 import java.util.EnumMap
 import java.util.EnumSet
@@ -1226,11 +1223,6 @@ object Util {
             Bukkit.getRegionScheduler().execute(plugin, location) { if (plugin.isEnabled) runnable.run() }
         }
     }
-
-    // http://www.java2s.com/Tutorials/Java/Data_Type_How_to/Date_Convert/Convert_long_type_timestamp_to_LocalDate_and_LocalDateTime.htm
-    @JvmStatic
-    fun getDateTimeFromTimestamp(timestamp: Long): LocalDateTime? =
-        if (timestamp == 0L) null else LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
 
     @JvmStatic
     fun getNilUniqueId(): UUID = UUID(0, 0)

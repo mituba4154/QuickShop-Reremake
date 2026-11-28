@@ -73,17 +73,9 @@ object MsgUtil {
     @Volatile
     private var cachedGameLanguageCode: Pair<String, String>? = null
 
-    /** loadEnchi18n の後でのみ使える */
-    @JvmStatic
-    fun getEnchi18n(): YamlConfiguration = enchi18nConfig
-
     /** loadItemi18n の後でのみ使える */
     @JvmStatic
     fun getItemi18n(): YamlConfiguration = itemi18nConfig
-
-    /** loadPotioni18n の後でのみ使える */
-    @JvmStatic
-    fun getPotioni18n(): YamlConfiguration = potioni18nConfig
 
     /**
      * Deletes any messages that are older than a week in the database, to save on space.
