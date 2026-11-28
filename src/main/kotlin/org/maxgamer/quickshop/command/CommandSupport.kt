@@ -132,7 +132,7 @@ internal fun QuickShop.toggleUnlimited(sender: Player, shop: Shop, showPanel: Bo
         sendText(sender, "command.toggle-unlimited.unlimited")
         if (ownerChange) {
             shopManager.migrateOwnerToUnlimitedShopOwner(shop)
-            sendText(sender, "unlimited-shop-owner-changed", (shopManager as SimpleShopManager).cacheUnlimitedShopAccount.name)
+            sendText(sender, "unlimited-shop-owner-changed", (shopManager as SimpleShopManager).cacheUnlimitedShopAccount?.name)
         }
         return
     }

@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is DisplayWatcher.java
+ * This file is a part of project QuickShop, the name is MatcherWorkMode.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,21 +17,20 @@
  *
  */
 
-package org.maxgamer.quickshop.watcher;
+package org.maxgamer.quickshop.shop
 
-import lombok.Data;
-import org.maxgamer.quickshop.QuickShop;
+enum class MatcherWorkMode(val id: Int) {
+    QSMATCHER(0),
+    BUKKITMATCHER(1),
+    JAVAMATCHER(2);
 
-@Data
-@Deprecated
-public class DisplayWatcher {
-    private QuickShop plugin;
+    fun toID(): Int = id
 
-    public DisplayWatcher(QuickShop plugin) {
-        this.plugin = plugin;
-    }
+    companion object {
+        @JvmStatic
+        fun fromID(id: Int): MatcherWorkMode = entries.firstOrNull { it.id == id } ?: QSMATCHER
 
-
-    private void registerTask() {
+        @JvmStatic
+        fun toID(workMode: MatcherWorkMode): Int = workMode.id
     }
 }

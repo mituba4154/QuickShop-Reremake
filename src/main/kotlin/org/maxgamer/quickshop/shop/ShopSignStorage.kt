@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is InventoryEditContainer.java
+ * This file is a part of project QuickShop, the name is ShopSignStorage.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,24 +17,17 @@
  *
  */
 
-package org.maxgamer.quickshop.watcher;
+package org.maxgamer.quickshop.shop
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
-
-@Data
-@Builder
-@AllArgsConstructor
-public class InventoryEditContainer {
-    private Inventory inventory;
-
-    private int slot;
-
-    private ItemStack oldItemStack;
-
-    private ItemStack newItemStack;
-
+/**
+ * 看板の PersistentDataContainer に Gson で保存するショップ位置。既存データ互換のためフィールド名を変えないこと。
+ */
+data class ShopSignStorage(
+    var world: String,
+    var x: Int,
+    var y: Int,
+    var z: Int
+) {
+    fun equals(world: String?, x: Int, y: Int, z: Int): Boolean =
+        this.world == world && this.x == x && this.y == y && this.z == z
 }

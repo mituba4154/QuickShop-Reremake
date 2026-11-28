@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is package-info.java
+ * This file is a part of project QuickShop, the name is SimpleShopChunk.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,8 +17,19 @@
  *
  */
 
-/**
- * The most important things obout QuickShop in there
- * APIs included
- */
-package org.maxgamer.quickshop.shop;
+package org.maxgamer.quickshop.shop
+
+import org.bukkit.World
+import org.maxgamer.quickshop.api.shop.ShopChunk
+
+data class SimpleShopChunk(private val world: String, private val x: Int, private val z: Int) : ShopChunk {
+    override fun isSame(world: World, x: Int, z: Int): Boolean = isSame(world.name, x, z)
+
+    override fun isSame(world: String, x: Int, z: Int): Boolean = this.x == x && this.z == z && this.world == world
+
+    override fun getWorld(): String = world
+
+    override fun getX(): Int = x
+
+    override fun getZ(): Int = z
+}
