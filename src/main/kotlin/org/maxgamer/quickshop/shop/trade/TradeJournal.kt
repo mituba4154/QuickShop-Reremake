@@ -118,8 +118,43 @@ class TradeJournal(private val plugin: QuickShop) {
 
     /** アクティブおよび隔離済みの記録から、管理者が取引 ID を照合する。 */
     internal fun lookup(id: UUID): CompletableFuture<JsonObject?> = submit("look up journal entry $id") {
-        check(lease?.isValid == true) { "The trade journal is unavailable" }
-        carried[id.toString()]?.let { return@submit JsonParser.parseString(it).asJsonObject }
+        val record = lookupNow(id) ?: return@submit null
+        val review = reviewFile(id)
+        if (review.isFile) {
+            record.add("review", JsonParser.parseString(Files.readString(review.toPath())))
+        }
+        record
+    }
+
+    /** 管理者による照合の完了を監査用に記録する。品物と残高は管理者が別途確認する。 */
+    internal fun acknowledge(id: UUID, operator: String): CompletableFuture<String> =
+        submit("record administrator review of $id") {
+            val record = lookupNow(id) ?: return@submit "No active or unresolved journal entry for $id."
+            if (record.get("closed")?.asBoolean != true && carried.containsKey(id.toString())) {
+                return@submit "Trade $id is still active."
+            }
+            if (record.get("resolved")?.asBoolean == true) return@submit "Trade $id is already resolved."
+            val review = reviewFile(id)
+            if (review.isFile) return@submit "Trade $id already has a recorded administrator review."
+            review.parentFile.mkdirs()
+            val confirmation = JsonObject().apply {
+                addProperty("trade", id.toString())
+                addProperty("operator", operator)
+                addProperty("time", System.currentTimeMillis())
+            }
+            val temporary = File(review.parentFile, "$id.tmp").toPath()
+            Files.writeString(temporary, gson.toJson(confirmation), StandardCharsets.UTF_8)
+            FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
+            Files.move(temporary, review.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            plugin.logger.info("Administrator $operator recorded a manual review of $id.")
+            "Recorded the manual review of $id."
+        }
+
+    private fun reviewFile(id: UUID) = File(File(unresolvedDirectory, "reviewed"), "$id.json")
+
+    private fun lookupNow(id: UUID): JsonObject? {
+        requireLease()
+        carried[id.toString()]?.let { return JsonParser.parseString(it).asJsonObject }
         var result: JsonObject? = null
         for (journal in unresolvedDirectory.listFiles { item -> item.isFile && item.extension == "jsonl" }.orEmpty()) {
             Files.lines(journal.toPath(), StandardCharsets.UTF_8).use { lines ->
@@ -130,15 +165,19 @@ class TradeJournal(private val plugin: QuickShop) {
                 }
             }
         }
-        result
+        return result
     }
 
     /**
      * [owner] の受け取り待ちに [items]（Util.serialize の YAML）を加える。
      */
     fun addPending(owner: UUID, tradeId: UUID, items: List<String>, reason: String) {
-        if (items.isEmpty()) return
-        execute("save pending items for $owner") {
+        addPendingDurably(owner, tradeId, items, reason)
+    }
+
+    internal fun addPendingDurably(owner: UUID, tradeId: UUID, items: List<String>, reason: String): CompletableFuture<Unit> {
+        if (items.isEmpty()) return CompletableFuture.completedFuture(Unit)
+        return submit("save pending items for $owner") {
             requireLease()
             val entries = readPending(owner)
             val present = entries.mapNotNullTo(HashSet()) { it.get("id")?.asString }

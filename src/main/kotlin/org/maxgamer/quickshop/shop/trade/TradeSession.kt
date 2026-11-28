@@ -251,6 +251,9 @@ class TradeSession(
     @Volatile
     var itemsDelivered = false
 
+    @Volatile
+    internal var pendingWrite = false
+
     fun releaseEscrow() {
         synchronized(lock) { escrowHeld = false }
     }
@@ -286,6 +289,7 @@ class TradeSession(
             transaction?.let { transaction ->
                 addProperty("economyStep", transaction.steps.name)
                 addProperty("economyError", transaction.lastError)
+                addProperty("economyOutcomeUnknown", transaction.outcomeUnknown)
                 addProperty("withdrawalRefunded", transaction.withdrawalRefunded)
                 addProperty("depositReclaimed", transaction.depositReclaimed)
                 addProperty("taxReclaimed", transaction.taxReclaimed)

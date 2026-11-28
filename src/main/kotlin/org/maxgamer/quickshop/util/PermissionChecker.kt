@@ -30,6 +30,7 @@ import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockBreakEvent
 import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.api.event.AbstractQSEvent
 import org.maxgamer.quickshop.api.event.ProtectionCheckStatus
 import org.maxgamer.quickshop.api.event.ShopProtectionCheckEvent
 import org.maxgamer.quickshop.api.eventmanager.QuickEventManager
@@ -83,9 +84,9 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
         if (plugin.lwcPlugin != null) return CheckResult("LWC")
         if (plugin.blocksHubPlugin != null) return CheckResult("BlocksHub")
         if (!usePermissionChecker) return CheckResult.SUCCESS
-        val listener = BlockBreakEvent.getHandlerList().registeredListeners.firstOrNull {
-            it.plugin !== plugin && it.plugin.isEnabled
-        }
+        val listeners = BlockBreakEvent.getHandlerList().registeredListeners +
+            AbstractQSEvent.getHandlerList().registeredListeners
+        val listener = listeners.firstOrNull { it.plugin !== plugin && it.plugin.isEnabled }
         return if (listener == null) CheckResult.SUCCESS else CheckResult(listener.plugin.name)
     }
 

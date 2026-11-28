@@ -288,7 +288,11 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         session.transaction = transaction
         val succeeded = transaction.failSafeCommit()
         synchronized(session.lock) {
-            session.settlement = if (succeeded) Settlement.SUCCEEDED else Settlement.FAILED
+            session.settlement = when {
+                succeeded -> Settlement.SUCCEEDED
+                transaction.hasUnreconciledFailure -> Settlement.UNKNOWN
+                else -> Settlement.FAILED
+            }
             session.economyFinished = true
         }
         // 残高不足の通知に使う残高は、同じキューの中で読む
@@ -321,6 +325,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             }
             if (executed) recoveryRequired(session, "economy failure: ${failure ?: "no result"}")
             else returnEscrowAndFail(session, "economy failure: ${failure ?: "no result"}", "purchase-failed")
+            return
+        }
+        if (result.transaction.hasUnreconciledFailure) {
+            recoveryRequired(session, "unreconciled payment: ${result.transaction.lastError}")
             return
         }
         if (!result.succeeded) {
@@ -362,8 +370,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             compensate(session, "the trader went offline")
             return
         }
-        toPending(session, session.trader, itemsForTrader(session).map { Util.serialize(it) }, "trader went offline after paying")
-        onShop(session, { finishOnShop(session) }, { complete(session, "the shop region is unavailable for notifications") })
+        toPending(session, session.trader, itemsForTrader(session).map { Util.serialize(it) }, "trader went offline after paying") {
+            onShop(session, { finishOnShop(session) }, { complete(session, "the shop region is unavailable for notifications") })
+        }
     }
 
     /** ショップ段（売る）: 預かりをチェストへ。入らない・ショップが変わった場合は決済を取り消す */
@@ -474,25 +483,32 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             session.compensation = Compensation.PENDING
             session.note = reason
         }
-        record(session)
-        val future = plugin.economyDispatcher.submit("compensate trade ${session.id}") {
-            session.compensationStarted = true
-            val reversed = transaction.compensateCompletedTransaction()
-            synchronized(session.lock) {
-                session.compensation = if (reversed) Compensation.SUCCEEDED else Compensation.FAILED
-                if (!reversed) session.needsAttention = true
-                session.compensationFinished = true
+        checkpoint(session, { recoveryRequired(session, "could not journal compensation intent") }) {
+            val future = plugin.economyDispatcher.submit("compensate trade ${session.id}") {
+                session.compensationStarted = true
+                val reversed = transaction.compensateCompletedTransaction()
+                synchronized(session.lock) {
+                    session.compensation = if (reversed) Compensation.SUCCEEDED else Compensation.FAILED
+                    if (!reversed) session.needsAttention = true
+                    session.compensationFinished = true
+                }
+                reversed
             }
-            reversed
-        }
-        if (!future.isDone) watchTimeout(session, future)
-        future.whenComplete { reversed, failure ->
-            guarded(session) { onCompensated(session, reason, reversed == true && failure == null, unwrap(failure)) }
+            if (!future.isDone) watchTimeout(session, future)
+            future.whenComplete { reversed, failure ->
+                checkpoint(session, { recoveryRequired(session, "could not journal compensation result") }) {
+                    onCompensated(session, reason, reversed == true && failure == null, unwrap(failure))
+                }
+            }
         }
     }
 
     private fun onCompensated(session: TradeSession, reason: String, reversed: Boolean, failure: Throwable?) {
         if (stopping) return
+        if (session.transaction?.outcomeUnknown == true || (failure != null && session.compensationStarted)) {
+            recoveryRequired(session, "the result of compensation is unknown")
+            return
+        }
         if (reversed) {
             returnEscrowAndFail(session, reason, "purchase-failed")
             return
@@ -516,8 +532,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 // 停止時（abort）と同じく照合待ちとしてだけ残す
                 fail(session, "$reason; the trader paid but the add-on shop did not hand over the items")
             } else if (traderKeepsPayment) {
-                toPending(session, session.trader, itemsForTrader(session).map { Util.serialize(it) }, "payment could not be reversed")
-                fail(session, reason)
+                toPending(session, session.trader, itemsForTrader(session).map { Util.serialize(it) }, "payment could not be reversed") {
+                    fail(session, reason)
+                }
             } else {
                 returnEscrowAndFail(session, reason, null)
             }
@@ -528,8 +545,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     session.itemsDelivered = true
                     fail(session, "$reason; the items were consumed by the unlimited shop")
                 } else {
-                    toPending(session, session.snapshot.owner, session.escrowYaml, "payment could not be reversed")
-                    fail(session, reason)
+                    toPending(session, session.snapshot.owner, session.escrowYaml, "payment could not be reversed") {
+                        fail(session, reason)
+                    }
                 }
             } else {
                 returnEscrowAndFail(session, reason, null)
@@ -549,13 +567,12 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             EscrowOrigin.PLAYER -> onTraderSide(session, { inventory ->
                 if (ShopInventoryTransfer.put(inventory, session.escrow, plugin.logger)) {
                     session.releaseEscrow()
+                    fail(session, reason)
                 } else {
-                    toPending(session, session.trader, session.escrowYaml, "the trader inventory was full")
+                    toPending(session, session.trader, session.escrowYaml, "the trader inventory was full") { fail(session, reason) }
                 }
-                fail(session, reason)
             }, {
-                toPending(session, session.trader, session.escrowYaml, "the trader went offline")
-                fail(session, reason)
+                toPending(session, session.trader, session.escrowYaml, "the trader went offline") { fail(session, reason) }
             })
 
             EscrowOrigin.SHOP -> onShop(session, {
@@ -564,14 +581,12 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 if (chest != null && ShopInventoryTransfer.put(chest, session.escrow, plugin.logger)) {
                     session.releaseEscrow()
                     refreshSigns(shop)
+                    fail(session, reason)
                 } else {
-                    // ショップが壊された・差し替えられた・満杯: 在庫は所有者のものなので所有者の受け取り待ちへ
-                    toPending(session, session.snapshot.owner, session.escrowYaml, "the shop container was unavailable")
+                    toPending(session, session.snapshot.owner, session.escrowYaml, "the shop container was unavailable") { fail(session, reason) }
                 }
-                fail(session, reason)
             }, {
-                toPending(session, session.snapshot.owner, session.escrowYaml, "the shop region was unavailable")
-                fail(session, reason)
+                toPending(session, session.snapshot.owner, session.escrowYaml, "the shop region was unavailable") { fail(session, reason) }
             })
 
             EscrowOrigin.NONE -> fail(session, reason)
@@ -657,7 +672,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             if (session.settlement == Settlement.PENDING || session.settlement == Settlement.UNKNOWN) {
                 session.settlement = when {
                     !session.economyStarted -> Settlement.NOT_EXECUTED
-                    !session.economyFinished -> Settlement.UNKNOWN
+                    !session.economyFinished || session.transaction?.hasUnreconciledFailure == true -> Settlement.UNKNOWN
                     session.transaction?.steps == EconomyTransaction.TransactionSteps.DONE -> Settlement.SUCCEEDED
                     else -> Settlement.FAILED
                 }
@@ -681,7 +696,8 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             }
             session.stage = TradeStage.ABORTED
             session.note = "server stopped while the trade was in progress"
-            if (!session.itemsDelivered) {
+            if (session.pendingWrite) session.needsAttention = true
+            if (!session.itemsDelivered && !session.pendingWrite) {
                 if (paid == null) {
                     // 誰のものか決められない。預かり品はジャーナルにだけ残し、管理者に任せる
                     session.needsAttention = true
@@ -790,14 +806,29 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         }
     }
 
-    private fun toPending(session: TradeSession, owner: UUID, items: List<String>, reason: String) {
-        session.releaseEscrow()
-        session.itemsDelivered = true
-        synchronized(session.lock) { session.note = "items saved as pending delivery for $owner: $reason" }
-        journal.addPending(owner, session.id, items, reason)
-        record(session)
-        if (owner == session.trader && items.isNotEmpty()) {
-            Bukkit.getPlayer(owner)?.let { plugin.text().of(it, "trade-items-pending", items.size.toString()).send() }
+    private fun toPending(session: TradeSession, owner: UUID, items: List<String>, reason: String, next: () -> Unit) {
+        synchronized(session.lock) {
+            if (session.terminal || session.pendingWrite) return
+            session.pendingWrite = true
+        }
+        journal.addPendingDurably(owner, session.id, items, reason).whenComplete { _, failure ->
+            synchronized(session.lock) {
+                session.pendingWrite = false
+                if (failure == null) {
+                    session.releaseEscrow()
+                    session.itemsDelivered = true
+                    session.note = "items saved as pending delivery for $owner: $reason"
+                }
+            }
+            if (failure != null) {
+                recoveryRequired(session, "could not save pending delivery for $owner")
+            } else if (!stopping) {
+                record(session)
+                if (owner == session.trader && items.isNotEmpty()) {
+                    plugin.text().of(owner, "trade-items-pending", items.size.toString()).send()
+                }
+                guarded(session, next)
+            }
         }
     }
 
@@ -853,7 +884,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 session.needsAttention = true
                 session.note = "unexpected error: $failure"
             }
-            if (session.escrowHeld) {
+            if (session.escrowHeld && session.settlement != Settlement.UNKNOWN && session.compensation != Compensation.PENDING) {
                 // 預かり品は持ち主の受け取り待ちへ逃がす（決済済みなら支払った側へ）
                 val paid = session.settlement == Settlement.SUCCEEDED && session.compensation != Compensation.SUCCEEDED
                 val target = when (session.escrowOrigin) {
@@ -861,7 +892,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     EscrowOrigin.PLAYER -> if (paid) session.snapshot.owner else session.trader
                     EscrowOrigin.NONE -> null
                 }
-                if (target != null) toPending(session, target, session.escrowYaml, "unexpected error")
+                if (target != null) {
+                    toPending(session, target, session.escrowYaml, "unexpected error") { fail(session, "unexpected error: $failure") }
+                    return
+                }
             }
             fail(session, "unexpected error: $failure")
         }

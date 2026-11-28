@@ -95,6 +95,13 @@ open class EconomyTransaction(
     var lastError: String? = null
         private set
 
+    @Volatile
+    internal var outcomeUnknown = false
+        private set
+
+    internal val hasUnreconciledFailure: Boolean
+        get() = outcomeUnknown || (steps == TransactionSteps.DEPOSIT && from != null && !withdrawalRefunded)
+
     init {
         require(amount.isFinite() && amount >= 0) { "Transaction amount must be finite and non-negative" }
         require(taxModifier.isFinite() && taxModifier >= 0 && taxModifier < 1) { "Tax must be in [0, 1)" }
@@ -138,7 +145,7 @@ open class EconomyTransaction(
         }
         Util.debugLog("Transaction begin: FailSafe Commit --> $from => $to; Amount: $amount, EconomyCore: ${core.name}")
         val result = commit()
-        if (!result) {
+        if (!result && !outcomeUnknown) {
             rollback(true)
         }
         return result
@@ -221,8 +228,8 @@ open class EconomyTransaction(
                 }
             }
         } catch (failure: RuntimeException) {
-            // プロバイダーの例外は失敗として扱う（戻り値 false と同じ扱いで、ロールバックは呼び出し側が行う）。
-            // 例外を投げた操作が実際に反映されたかは分からないため、管理者が照合できるよう詳細を残す。
+            // 残高変更中に例外が返った場合、その呼び出しが反映されたかは確定できない。
+            outcomeUnknown = steps != TransactionSteps.CHECK
             lastError = "Economy provider threw an exception at step $steps: $failure"
             plugin.logger.log(
                 Level.SEVERE,
@@ -243,7 +250,7 @@ open class EconomyTransaction(
     @Synchronized
     open fun rollback(continueWhenFailed: Boolean): MutableList<RollbackSteps> {
         val rollbackSteps = ArrayList<RollbackSteps>(3)
-        if (steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
+        if (outcomeUnknown || steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps
         }
         rollbackLocked(continueWhenFailed, rollbackSteps)
@@ -272,21 +279,21 @@ open class EconomyTransaction(
         if (taxDeposited && !taxReclaimed && taxAccount != null) {
             taxReclaimed = compensate("reclaim tax") { core.withdraw(taxAccount, tax, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_TAX)
-            if (!taxReclaimed && !continueWhenFailed) {
+            if (outcomeUnknown || (!taxReclaimed && !continueWhenFailed)) {
                 return
             }
         }
         if (depositNeedsReclaim() && to != null && !depositReclaimed) {
             depositReclaimed = compensate("reclaim deposit") { core.withdraw(to, actualAmount, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT)
-            if (!depositReclaimed && !continueWhenFailed) {
+            if (outcomeUnknown || (!depositReclaimed && !continueWhenFailed)) {
                 return
             }
         }
         if (from != null && !withdrawalRefunded) {
             withdrawalRefunded = compensate("refund withdrawal") { core.deposit(from, amount, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW)
-            if (!withdrawalRefunded && !continueWhenFailed) {
+            if (outcomeUnknown || (!withdrawalRefunded && !continueWhenFailed)) {
                 return
             }
         }
@@ -296,6 +303,7 @@ open class EconomyTransaction(
     private inline fun compensate(description: String, action: () -> Boolean): Boolean = try {
         action()
     } catch (failure: RuntimeException) {
+        outcomeUnknown = true
         plugin.logger.log(
             Level.SEVERE,
             "Economy provider ${core.name} threw an exception while trying to $description. ${describe()}",

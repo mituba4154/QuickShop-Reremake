@@ -131,13 +131,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
             lastError = "$providerName: ${response.type.name} - ${response.errorMessage}"
             Util.debugLog("Deposit player ${trader.uniqueId} failed, Vault response: ${response.errorMessage}")
             return false
-        } catch (t: Exception) {
-            if (trader.name == null) {
-                plugin.logger.warning("Deposit failed and player name is NULL, Player uuid: ${trader.uniqueId}. Provider ($providerName)")
-                return false
-            }
-            plugin.logger.log(Level.WARNING, ERROR_MESSAGE.format(providerName), t)
-            return false
+        } catch (failure: Exception) {
+            throw IllegalStateException("Vault deposit threw an exception for ${trader.uniqueId} ($providerName)", failure)
         }
     }
 
@@ -209,13 +204,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
             lastError = "$providerName: ${response.type.name} - ${response.errorMessage}"
             Util.debugLog("Withdraw player ${trader.uniqueId} failed, Vault response: ${response.errorMessage}")
             return false
-        } catch (t: Exception) {
-            if (trader.name == null) {
-                plugin.logger.warning("Withdraw failed and player name is NULL, Player uuid: ${trader.uniqueId}, Provider: $providerName")
-                return false
-            }
-            plugin.logger.log(Level.WARNING, ERROR_MESSAGE.format(providerName), t)
-            return false
+        } catch (failure: Exception) {
+            throw IllegalStateException("Vault withdraw threw an exception for ${trader.uniqueId} ($providerName)", failure)
         }
     }
 
