@@ -45,6 +45,7 @@ public class FillerProcessor implements PostProcessor {
                 }
                 strings[i] = TextSplitter.bakeComponent((BaseComponent[]) args[i]);
                 hit = true;
+                continue;
             }
             strings[i] = String.valueOf(args[i]);
         }

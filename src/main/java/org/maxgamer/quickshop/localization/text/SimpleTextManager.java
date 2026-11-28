@@ -138,8 +138,10 @@ public class SimpleTextManager implements TextManager, Reloadable {
         return bundledLang;
     }
 
+    // キーはクライアントが送るロケール文字列なので件数に上限を設ける
     private final Cache<String, String> languagesCache =
-            CacheBuilder.newBuilder().expireAfterAccess(30, TimeUnit.MINUTES).build();
+            CacheBuilder.newBuilder().maximumSize(1024).expireAfterAccess(30, TimeUnit.MINUTES).build();
+    private static final Pattern LOCALE_NAME = Pattern.compile("[A-Za-z0-9_-]+");
 
     /**
      * Reset everything
@@ -209,7 +211,8 @@ public class SimpleTextManager implements TextManager, Reloadable {
             if (Files.isDirectory(source)) {
                 try (Stream<Path> paths = Files.list(source.resolve(LOCALE_DIRECTORY))) {
                     return paths.filter(path -> Files.isRegularFile(path.resolve("messages.json")))
-                            .map(path -> path.getFileName().toString()).sorted().toList();
+                            .map(path -> path.getFileName().toString())
+                            .filter(name -> LOCALE_NAME.matcher(name).matches()).sorted().toList();
                 }
             }
             try (JarFile jar = new JarFile(source.toFile())) {
@@ -217,6 +220,8 @@ public class SimpleTextManager implements TextManager, Reloadable {
                         .map(entry -> entry.getName())
                         .filter(name -> name.startsWith(LOCALE_DIRECTORY) && name.endsWith("/messages.json"))
                         .map(name -> name.substring(LOCALE_DIRECTORY.length(), name.length() - "/messages.json".length()))
+                        // ロケール名は上書きファイルのフォルダ名にも使うため、パス区切りを含むものは除外する
+                        .filter(name -> LOCALE_NAME.matcher(name).matches())
                         .sorted().toList();
             }
         } catch (IOException | URISyntaxException exception) {
@@ -444,11 +449,13 @@ public class SimpleTextManager implements TextManager, Reloadable {
          */
         @NotNull
         private List<String> postProcess(@NotNull List<String> text) {
-            List<String> texts = new ArrayList<>();
-            for (PostProcessor postProcessor : this.manager.postProcessors) {
-                for (String s : text) {
-                    texts.add(postProcessor.process(s, sender, args));
+            // 各行に全ての後処理を順に適用する（後処理の数だけ行が複製されないようにする）
+            List<String> texts = new ArrayList<>(text.size());
+            for (String s : text) {
+                for (PostProcessor postProcessor : this.manager.postProcessors) {
+                    s = postProcessor.process(s, sender, args);
                 }
+                texts.add(s);
             }
             return texts;
         }
