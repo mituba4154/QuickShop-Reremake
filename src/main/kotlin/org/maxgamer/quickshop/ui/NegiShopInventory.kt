@@ -5,8 +5,10 @@ package org.maxgamer.quickshop.ui
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.util.BlockIterator
 import org.mituba01.negilib.api.NegiLib
 import org.mituba01.negilib.api.interaction.CloseReason
 import org.mituba01.negilib.api.interaction.UiInteraction
@@ -16,12 +18,14 @@ import org.mituba01.negilib.api.model.UiDocument
 import org.mituba01.negilib.api.model.UiDocumentId
 import org.mituba01.negilib.api.model.UiElementId
 import org.mituba01.negilib.api.model.UiItemSpec
+import org.mituba01.negilib.api.model.UiTextBlock
 import org.mituba01.negilib.api.model.UiTextInput
 import org.mituba01.negilib.api.renderer.PresentationMode
 import org.mituba01.negilib.api.renderer.RenderRequest
 import org.mituba01.negilib.api.session.UiSessionId
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.shop.Shop
+import org.maxgamer.quickshop.util.MsgUtil.ControlPanelOption
 import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.BiConsumer
@@ -30,6 +34,7 @@ import java.util.logging.Level
 
 object NegiShopInventory {
     private val tradeDocument = UiDocumentId.of("quickshop", "trade")
+    private val controlDocument = UiDocumentId.of("quickshop", "control")
     private val createDocument = UiDocumentId.of("quickshop", "create")
     private val confirmAction = UiElementId.of("confirm")
     private val allAction = UiElementId.of("all")
@@ -37,6 +42,7 @@ object NegiShopInventory {
     private val buyingShop = UiElementId.of("buying")
     private const val amountField = "amount"
     private const val priceField = "price"
+    private const val argumentField = "argument"
     private val legacyText = LegacyComponentSerializer.legacySection()
 
     @JvmStatic
@@ -47,6 +53,7 @@ object NegiShopInventory {
         NegiLib.service(1, 0).ifPresent {
             it.closeForDocument(tradeDocument, CloseReason.PLUGIN_DISABLE)
             it.closeForDocument(createDocument, CloseReason.PLUGIN_DISABLE)
+            it.closeForDocument(controlDocument, CloseReason.PLUGIN_DISABLE)
         }
     }
 
@@ -137,6 +144,78 @@ object NegiShopInventory {
                 }
             }
         }
+    }
+
+    @JvmStatic
+    fun openControls(
+        plugin: QuickShop,
+        player: Player,
+        shop: Shop,
+        title: String,
+        options: List<ControlPanelOption>,
+        fallback: Runnable
+    ): Boolean {
+        if (!canManage(player, shop)) return false
+        val document = UiDocument.builder(controlDocument, legacyText.deserialize(title))
+        val byId = mutableMapOf<UiElementId, ControlPanelOption>()
+        for ((index, option) in options.withIndex()) {
+            val label = legacyText.deserialize(option.label())
+            val command = option.command()
+            if (command == null) {
+                document.addBody(UiTextBlock.of(label))
+                continue
+            }
+            val id = UiElementId.of("option-$index")
+            byId[id] = option
+            document.addAction(UiActionElement.builder(id, label)
+                .tooltip(legacyText.deserialize(option.tooltip())).build())
+        }
+        if (byId.isEmpty()) return false
+        if (byId.values.any { it.requiresInput() }) {
+            document.addInput(UiTextInput(argumentField, text(plugin, player, "inventory-ui.argument"),
+                "", 120, true, null))
+        }
+        val location = shop.location.clone()
+        return open(plugin, player, document.build(), Runnable {}, fallback) { interaction ->
+            val option = byId[interaction.elementId()] ?: return@open null
+            val argument = if (option.requiresInput()) interaction.input(argumentField).orElse("").trim() else ""
+            if (option.requiresInput() && (argument.isEmpty() || argument.length > 120 || argument.any { it.isISOControl() })) {
+                reportInvalid(plugin, player, "inventory-ui.argument-required")
+                return@open null
+            }
+
+            Runnable {
+                if (!canManage(player, shop) || shop.isDeleted || !shop.isLoaded || !location.isWorldLoaded
+                    || player.world != location.world || player.location.distanceSquared(location) > 25
+                    || !Bukkit.isOwnedByCurrentRegion(location) || plugin.shopManager.getShop(location) !== shop
+                ) {
+                    plugin.text().of(player, "shop-has-changed").send()
+                    return@Runnable
+                }
+                if (option.requiresInput() && targetShop(plugin, player) !== shop) {
+                    plugin.text().of(player, "not-looking-at-shop").send()
+                    return@Runnable
+                }
+                val command = option.command().removePrefix("/qs ").trim()
+                player.performCommand("quickshop:qs " + if (argument.isEmpty()) command else "$command $argument")
+            }
+        }
+    }
+
+    private fun canManage(player: Player, shop: Shop): Boolean {
+        val permission = QuickShop.getPermissionManager()
+        return shop.owner == player.uniqueId || permission.hasPermission(player, "quickshop.other.control")
+    }
+
+    private fun targetShop(plugin: QuickShop, player: Player): Shop? {
+        val blocks = BlockIterator(player, 10)
+        while (blocks.hasNext()) {
+            val block = blocks.next()
+            if (!Bukkit.isOwnedByCurrentRegion(block)) return null
+            val shop = plugin.shopManager.getShop(block.location)
+            if (shop != null) return shop
+        }
+        return null
     }
 
     private fun open(

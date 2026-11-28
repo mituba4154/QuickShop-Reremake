@@ -9,7 +9,9 @@
     "create-selling": "販売ショップを作成",
     "create-buying": "買取ショップを作成",
     "price": "価格",
-    "invalid-price": "価格には 0 以上の有限な数値を入力してください。"
+    "invalid-price": "価格には 0 以上の有限な数値を入力してください。",
+    "argument": "操作に使う値",
+    "argument-required": "この操作に使う値を入力してください。"
   },
   "_comment": "翻訳者さんこんにちは！Githubから、もしくはコードソースから編集している場合は、https://crowdin.com/project/quickshop-reremakeにアクセスしてください。",
   "file-test": "これはテスト用のファイルです。私たちはこれを使って、messages.jsonは壊れていないかをチェックします。ここに好きなイースターエッグを挿入してもいいですよ:)",

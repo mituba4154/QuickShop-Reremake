@@ -48,6 +48,7 @@ import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat;
 import org.maxgamer.quickshop.localization.game.game.GameLanguage;
 import org.maxgamer.quickshop.localization.game.game.MojangGameLanguageImpl;
 import org.maxgamer.quickshop.shop.ShopTransactionMessageContainer;
+import org.maxgamer.quickshop.ui.NegiShopInventory;
 import org.maxgamer.quickshop.util.logging.container.PluginGlobalAlertLog;
 
 import java.io.File;
@@ -59,6 +60,7 @@ import java.sql.SQLException;
 import java.text.DecimalFormat;
 import java.util.AbstractMap;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
@@ -474,14 +476,12 @@ public class MsgUtil {
             return;
         }
         plugin.getShopManager().bakeShopRuntimeRandomUniqueIdCache(shop);
-        ChatSheetPrinter chatSheetPrinter = new ChatSheetPrinter(sender);
-        chatSheetPrinter.printHeader();
-        chatSheetPrinter.printLine(plugin.text().of(sender, "controlpanel.infomation").forLocale());
+        List<ControlPanelOption> options = new ArrayList<>();
         // Owner
         if (!QuickShop.getPermissionManager().hasPermission(sender, "quickshop.setowner")) {
-            chatSheetPrinter.printLine(plugin.text().of(sender, "menu.owner", shop.ownerName()).forLocale());
+            options.add(new ControlPanelOption(plugin.text().of(sender, "menu.owner", shop.ownerName()).forLocale(), null, null, false));
         } else {
-            chatSheetPrinter.printSuggestedCmdLine(
+            options.add(new ControlPanelOption(
                     plugin.text().of(sender,
                             "controlpanel.setowner",
                             shop.ownerName()
@@ -490,17 +490,17 @@ public class MsgUtil {
                                     ? (" (" + shop.getOwner() + ")")
                                     : "")).forLocale(),
                     plugin.text().of(sender, "controlpanel.setowner-hover").forLocale(),
-                    "/qs setowner ");
+                    "/qs setowner ", true));
         }
         // Staff
         if ((QuickShop.getPermissionManager().hasPermission(sender, "quickshop.staff") && shop.getOwner().equals(((OfflinePlayer) sender).getUniqueId()))
                 || QuickShop.getPermissionManager().hasPermission(sender, "quickshop.other.staff")) {
-            chatSheetPrinter.printSuggestedCmdLine(
+            options.add(new ControlPanelOption(
                     plugin.text().of(sender,
                             "controlpanel.staff",
                             shop.getStaffs().size()).forLocale(),
                     plugin.text().of(sender, "command.description.staff").forLocale(),
-                    "/qs staff ");
+                    "/qs staff ", true));
         }
 
         // Unlimited
@@ -512,7 +512,7 @@ public class MsgUtil {
                     MsgUtil.fillArgs(
                             "/qs silentunlimited {0}",
                             shop.getRuntimeRandomUniqueId().toString());
-            chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+            options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
         }
         // Always Counting
         if (QuickShop.getPermissionManager().hasPermission(sender, "quickshop.alwayscounting")) {
@@ -523,7 +523,7 @@ public class MsgUtil {
                     MsgUtil.fillArgs(
                             "/qs silentalwayscounting {0}",
                             shop.getRuntimeRandomUniqueId().toString());
-            chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+            options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
         }
         // Buying/Selling Mode
         if (QuickShop.getPermissionManager().hasPermission(sender, "quickshop.create.buy")
@@ -535,7 +535,7 @@ public class MsgUtil {
                         MsgUtil.fillArgs(
                                 "/qs silentbuy {0}",
                                 shop.getRuntimeRandomUniqueId().toString());
-                chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+                options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
             } else if (shop.isBuying()) {
                 String text = plugin.text().of(sender, "controlpanel.mode-buying").forLocale();
                 String hoverText = plugin.text().of(sender, "controlpanel.mode-buying-hover").forLocale();
@@ -543,7 +543,7 @@ public class MsgUtil {
                         MsgUtil.fillArgs(
                                 "/qs silentsell {0}",
                                 shop.getRuntimeRandomUniqueId().toString());
-                chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+                options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
             }
         }
         // Set Price
@@ -557,7 +557,7 @@ public class MsgUtil {
                                     : Double.toString(shop.getPrice()));
             String hoverText = plugin.text().of(sender, "controlpanel.price-hover").forLocale();
             String clickCommand = "/qs price ";
-            chatSheetPrinter.printSuggestedCmdLine(text, hoverText, clickCommand);
+            options.add(new ControlPanelOption(text, hoverText, clickCommand, true));
         }
         //Set amount per bulk
         if (QuickShop.getInstance().isAllowStack()) {
@@ -565,7 +565,7 @@ public class MsgUtil {
                 String text = plugin.text().of(sender, "controlpanel.stack", Integer.toString(shop.getItem().getAmount())).forLocale();
                 String hoverText = plugin.text().of(sender, "controlpanel.stack-hover").forLocale();
                 String clickCommand = "/qs size ";
-                chatSheetPrinter.printSuggestedCmdLine(text, hoverText, clickCommand);
+                options.add(new ControlPanelOption(text, hoverText, clickCommand, true));
 
             }
         }
@@ -576,14 +576,14 @@ public class MsgUtil {
                         plugin.text().of(sender, "controlpanel.refill", String.valueOf(shop.getPrice())).forLocale();
                 String hoverText = plugin.text().of(sender, "controlpanel.refill-hover").forLocale();
                 String clickCommand = "/qs refill ";
-                chatSheetPrinter.printSuggestedCmdLine(text, hoverText, clickCommand);
+                options.add(new ControlPanelOption(text, hoverText, clickCommand, true));
             }
             // Empty
             if (QuickShop.getPermissionManager().hasPermission(sender, "quickshop.empty")) {
                 String text = plugin.text().of(sender, "controlpanel.empty", String.valueOf(shop.getPrice())).forLocale();
                 String hoverText = plugin.text().of(sender, "controlpanel.empty-hover").forLocale();
                 String clickCommand = MsgUtil.fillArgs("/qs silentempty {0}", shop.getRuntimeRandomUniqueId().toString());
-                chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+                options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
             }
         }
         // Remove
@@ -592,11 +592,36 @@ public class MsgUtil {
             String text = plugin.text().of(sender, "controlpanel.remove", String.valueOf(shop.getPrice())).forLocale();
             String hoverText = plugin.text().of(sender, "controlpanel.remove-hover").forLocale();
             String clickCommand = MsgUtil.fillArgs("/qs silentremove {0}", shop.getRuntimeRandomUniqueId().toString());
-            chatSheetPrinter.printExecutableCmdLine(text, hoverText, clickCommand);
+            options.add(new ControlPanelOption(text, hoverText, clickCommand, false));
         }
-        chatSheetPrinter.printFooter();
+        String title = plugin.text().of(sender, "controlpanel.infomation").forLocale();
+        Runnable fallback = () -> printControlPanel(sender, title, options);
+        if (!(sender instanceof Player player)
+                || !plugin.getServer().getPluginManager().isPluginEnabled("NegiLib")
+                || !NegiShopInventory.openControls(plugin, player, shop, title, options, fallback)) {
+            fallback.run();
+        }
     }
 
+
+    private static void printControlPanel(CommandSender sender, String title, List<ControlPanelOption> options) {
+        ChatSheetPrinter printer = new ChatSheetPrinter(sender);
+        printer.printHeader();
+        printer.printLine(title);
+        for (ControlPanelOption option : options) {
+            if (option.command() == null) {
+                printer.printLine(option.label());
+            } else if (option.requiresInput()) {
+                printer.printSuggestedCmdLine(option.label(), option.tooltip(), option.command());
+            } else {
+                printer.printExecutableCmdLine(option.label(), option.tooltip(), option.command());
+            }
+        }
+        printer.printFooter();
+    }
+
+    public record ControlPanelOption(String label, String tooltip, String command, boolean requiresInput) {
+    }
 
     /**
      * Translate boolean value to String, the symbon is changeable by language file.

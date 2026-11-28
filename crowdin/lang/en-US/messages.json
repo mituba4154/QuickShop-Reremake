@@ -9,7 +9,9 @@
     "create-selling": "Create selling shop",
     "create-buying": "Create buying shop",
     "price": "Price",
-    "invalid-price": "Enter a finite price of zero or greater."
+    "invalid-price": "Enter a finite price of zero or greater.",
+    "argument": "Value for the selected action",
+    "argument-required": "Enter a value for this action."
   },
   "_comment": "Hi translator! If you're editing this on GitHub or through the source code should you go to https://crowdin.com/project/quickshop-reremake instead.",
   "file-test": "This is a test text file. We use it to test if the messages.json file is broken. You can fill it with any easter eggs you like :)",
