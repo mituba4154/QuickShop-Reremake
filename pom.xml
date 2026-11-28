@@ -491,13 +491,6 @@
             <scope>system</scope>
             <systemPath>${project.basedir}/lib/SpartanAPI-9.1.jar</systemPath>
         </dependency>
-        <!--New towny version, As we support 1.13+, so we choose 0.96.2.0 according their README-->
-        <dependency>
-            <groupId>com.github.TownyAdvanced</groupId>
-            <artifactId>Towny</artifactId>
-            <version>0.97.0.5</version>
-            <scope>provided</scope>
-        </dependency>
         <dependency>
             <groupId>com.sk89q.worldedit</groupId>
             <artifactId>worldedit-core</artifactId>
