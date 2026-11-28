@@ -221,8 +221,9 @@ public final class EnvironmentChecker {
                 return new ResultContainer(CheckResult.KILL_SERVER, "Potential Infection detected, Killing server process...");
             }
         } catch (IOException | URISyntaxException e) {
-            plugin.getLogger().log(Level.WARNING, "ALERT: QuickShop cannot validate itself. This may be caused by you having deleted QuickShop's jar while the server is running.", e);
-            return new ResultContainer(CheckResult.KILL_SERVER, "Failed to validate files in jar! Security may be compromised!");
+            // 自身の jar を読めないだけ（稼働中の差し替え・開発環境のクラスディレクトリ等）でサーバーを停止しない
+            plugin.getLogger().log(Level.WARNING, "QuickShop could not read its own jar to scan it. This may be caused by replacing or deleting QuickShop's jar while the server is running.", e);
+            return new ResultContainer(CheckResult.WARNING, "Could not scan the QuickShop jar; the infection check was skipped.");
         }
         return new ResultContainer(CheckResult.PASSED, "Check passed.");
     }
@@ -312,16 +313,17 @@ public final class EnvironmentChecker {
                 && VirtualDisplayItem.isPacketEventsReady();
         AbstractDisplayItem.setNotSupportVirtualItem(!available);
         if (!available) {
-            return new ResultContainer(CheckResult.WARNING, "Install PacketEvents to enable the virtual shop item display.");
+            return new ResultContainer(CheckResult.WARNING, "PacketEvents is not installed or not initialized, so virtual display items are disabled and shops use real item entities instead. Install PacketEvents to enable virtual display items.");
         }
-        return new ResultContainer(CheckResult.PASSED, "PacketEvents is ready");
+        return new ResultContainer(CheckResult.PASSED, "PacketEvents is ready, virtual display items are available.");
     }
 
     @EnvCheckEntry(name = "Minecraft Version", priority = 9)
     public ResultContainer gamerVersionSupportTest() {
         String version = Bukkit.getMinecraftVersion();
-        if (!version.matches("1\\.(20|21)(\\.\\d+)?|26\\.[1-3]")) {
-            return new ResultContainer(CheckResult.WARNING, "This build targets Minecraft 1.20 to 26.3. Running version: " + version);
+        // 対応範囲外でも起動は拒否せず警告に留める（ビルド番号やパッチ番号は固定しない）
+        if (!version.matches("1\\.(20|21)(\\.\\d+)?|26\\.[1-3](\\.\\d+)?")) {
+            return new ResultContainer(CheckResult.WARNING, "This build targets Minecraft 1.20 to 26.3 and has not been tested on " + version + ". QuickShop will keep running, but some features may not work.");
         }
         return new ResultContainer(CheckResult.PASSED, "Minecraft " + version);
     }

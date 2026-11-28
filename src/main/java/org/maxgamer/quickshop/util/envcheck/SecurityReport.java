@@ -27,14 +27,13 @@ public class SecurityReport {
                 "=============================\n" +
                 "Description:\n" +
                 "    QuickShop detected self jar has been modified.\n" +
-                "    Learn more: https://github.com/PotatoCraft-Studio/QuickShop-Reremake/wiki/QuickShop-halt-my-server\n" +
                 "\n" +
                 "What that mean: \n" +
                 "    It usually mean the jar has been infected by malware and cannot be trusted.\n" +
-                "    Make sure you downloading jar from our SpigotMC and CodeMC pages.\n" +
+                "    Make sure you download the jar from the release page of the distribution you trust.\n" +
                 "    Any other sources is untrusted and may provide a infected jar.\n" +
                 "\n" +
-                "I download QuickShop from SpigotMC, why I still see this:\n" +
+                "I downloaded QuickShop from a trusted source, why I still see this:\n" +
                 "    As far as we know, some malware like \"L10\" have ability to infect other jars that installed on your server.\n" +
                 "    So clean jar can be infect when you installed on infected server.\n" +
                 "\n" +
@@ -44,10 +43,6 @@ public class SecurityReport {
                 "\n" +
                 "Could this be a false positive:\n" +
                 "    Basically not.\n" +
-                "\n" +
-                "I need some help to handle this issue:\n" +
-                "    Our community and developer can help you and give you action suggestion.\n" +
-                "    Join our discord support server: https://discord.gg/bfefw2E\n" +
                 "\n" +
                 "Can I disable this noisy check:\n" +
                 "    No, you can't.\n" +
