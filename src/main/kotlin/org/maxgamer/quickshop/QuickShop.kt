@@ -50,6 +50,7 @@ import org.maxgamer.quickshop.api.localization.text.TextManager
 import org.maxgamer.quickshop.api.shop.AbstractDisplayItem
 import org.maxgamer.quickshop.api.shop.DisplayType
 import org.maxgamer.quickshop.api.shop.ItemMatcher
+import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.api.shop.ShopManager
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat
 import org.maxgamer.quickshop.command.SimpleCommandManager
@@ -118,6 +119,7 @@ import java.nio.file.Files
 import java.util.Locale
 import java.util.StringJoiner
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
@@ -611,7 +613,10 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         compatibilityTool.unregisterAll()
 
         Util.debugLog("Cleaning up resources and unloading all shops...")
-        // 表示アイテムを片付ける（仮想表示の破棄パケットもここで送られる）
+        // 表示アイテムを片付ける（仮想表示の破棄パケットもここで送られる）。
+        // Folia では所有しているリージョンのショップだけをアンロードし、他リージョンへはアクセスしない。
+        // 残った実アイテム表示は永続化していない（RealDisplayItem#safeGuard）ので、ワールドの保存には含まれない
+
         if (::shopManagerImpl.isInitialized) {
             shopManagerImpl.clear()
         }
@@ -944,21 +949,36 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             logger.severe("Shop.display-items-check-ticks is too low! It may cause HUGE lag! Pick a number > 3000")
         }
         logger.info("Registering DisplayCheck task....")
+        // 所有リージョンが遅れていて前回の確認がまだ実行されていないショップには積み増さない。
+        // 予約した tick を記録し、2 周期経っても実行されなければ（リージョンが消えた等）予約し直す
+        val pendingChecks = ConcurrentHashMap<Shop, Long>()
+        val periodNanos = TimeUnit.MILLISECONDS.toNanos(period * 50L)
         timerTaskList.add(Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, {
+            if (!isEnabled) return@runAtFixedRate
+            val now = System.nanoTime()
             for (shop in shopManagerImpl.loadedShops) {
                 // 走査中に削除・アンロードされることがある
                 if (shop.isDeleted || !shop.isLoaded) {
                     continue
                 }
                 val location = shop.location
-                if (location.isWorldLoaded) {
-                    Bukkit.getRegionScheduler().run(this, location) {
-                        if (shop.isLoaded && !shop.isDeleted) {
-                            shop.checkDisplay()
-                        }
+                if (!location.isWorldLoaded) {
+                    continue
+                }
+                val scheduledAt = pendingChecks[shop]
+                if (scheduledAt != null && now - scheduledAt < periodNanos * 2) {
+                    continue
+                }
+                pendingChecks[shop] = now
+                Bukkit.getRegionScheduler().run(this, location) {
+                    pendingChecks.remove(shop)
+                    if (isEnabled && shop.isLoaded && !shop.isDeleted) {
+                        shop.checkDisplay()
                     }
                 }
             }
+            // アンロード・削除済みのショップの記録を残さない
+            pendingChecks.keys.removeIf { it.isDeleted || !it.isLoaded }
         }, 1L, period.toLong()))
     }
 

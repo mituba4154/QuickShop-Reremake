@@ -95,8 +95,8 @@ class WorldListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         val world = chunk.world
         if (Bukkit.isOwnedByCurrentRegion(world, chunk.x, chunk.z)) {
             action.run()
-        } else {
-            Bukkit.getRegionScheduler().execute(plugin, world, chunk.x, chunk.z, action)
+        } else if (plugin.isEnabled) {
+            Bukkit.getRegionScheduler().execute(plugin, world, chunk.x, chunk.z) { if (plugin.isEnabled) action.run() }
         }
     }
 

@@ -20,11 +20,15 @@
 package org.maxgamer.quickshop.listener
 
 import org.bukkit.Bukkit
+import org.bukkit.entity.Item
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
+import org.bukkit.event.world.EntitiesLoadEvent
 import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.api.shop.AbstractDisplayItem
+import org.maxgamer.quickshop.util.Util
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 
@@ -41,7 +45,7 @@ class ChunkListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         }
         // チャンクを所有するリージョンで 1 tick 後にショップを読み込む
         Bukkit.getRegionScheduler().runDelayed(plugin, chunk.world, chunk.x, chunk.z, {
-            if (chunk.isLoaded) {
+            if (plugin.isEnabled && chunk.isLoaded) {
                 plugin.shopManager.getShops(chunk)?.values?.forEach { shop ->
                     if (!shop.isDeleted && !shop.isLoaded) {
                         shop.onLoad()
@@ -49,6 +53,21 @@ class ChunkListener(plugin: QuickShop) : AbstractQSListener(plugin) {
                 }
             }
         }, 1)
+    }
+
+    /**
+     * 実アイテム表示は永続化しない（RealDisplayItem）ため、ディスクから読み込まれた保護フラグ付きのアイテムは
+     * 永続化していた旧バージョンの表示か片付け損ねの残留物。ショップの表示はショップの読み込み時に作り直されるので除去する。
+     * イベントはチャンクを所有するスレッドで発火する。除去は次の tick にエンティティの所有スレッドで行う。
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onEntitiesLoad(e: EntitiesLoadEvent) {
+        if (!plugin.isEnabled) return
+        for (entity in e.entities) {
+            if (entity !is Item || !AbstractDisplayItem.checkIsGuardItemStack(entity.itemStack)) continue
+            Util.debugLog("Removing a stale display item ${entity.uniqueId} loaded from disk at ${entity.location}")
+            entity.scheduler.run(plugin, { if (entity.isValid) entity.remove() }, null)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

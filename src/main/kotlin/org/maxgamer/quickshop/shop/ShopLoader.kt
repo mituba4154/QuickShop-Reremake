@@ -134,7 +134,7 @@ class ShopLoader(private val plugin: QuickShop) {
                     for (shop in pendingLoading) {
                         val location = shop.location
                         Bukkit.getRegionScheduler().runDelayed(plugin, location, {
-                            if (shop.isDeleted || shop.isLoaded || !Util.isLoaded(location)) return@runDelayed
+                            if (!plugin.isEnabled || shop.isDeleted || shop.isLoaded || !Util.isLoaded(location)) return@runDelayed
                             if (!Util.canBeShop(location.block)) {
                                 plugin.shopManager.removeShop(shop)
                                 return@runDelayed

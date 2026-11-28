@@ -88,7 +88,7 @@ open class DisplayAutoDespawnWatcher(private val plugin: QuickShop, @Volatile pr
                 val nearby = distance >= 0 &&
                     byWorld[position.world?.uid]?.any { it.within(position.x, position.y, position.z, rangeSquared) } == true
                 Bukkit.getRegionScheduler().execute(plugin, position) {
-                    if (!shop.isLoaded || shop.isDeleted || shop.isDisableDisplay) return@execute
+                    if (!plugin.isEnabled || !shop.isLoaded || shop.isDeleted || shop.isDisableDisplay) return@execute
                     val display = shop.display ?: return@execute
                     if (nearby && !display.isSpawned) {
                         display.spawn()

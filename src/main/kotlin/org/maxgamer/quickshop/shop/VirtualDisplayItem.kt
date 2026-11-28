@@ -26,6 +26,7 @@ import com.github.retrooper.packetevents.protocol.item.ItemStack as PacketItem
 import com.github.retrooper.packetevents.protocol.nbt.NBTLimiter
 import com.github.retrooper.packetevents.protocol.nbt.serializer.DefaultNBTSerializer
 import com.github.retrooper.packetevents.util.Vector3d
+import com.github.retrooper.packetevents.wrapper.PacketWrapper
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDestroyEntities
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityMetadata
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSpawnEntity
@@ -86,7 +87,7 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
 
     override fun spawn() {
         Util.ensureThread(false)
-        if (activeDisplay != null || shop.isLeftShop || shop.isDeleted || !shop.isLoaded) return
+        if (!QuickShop.getInstance().isEnabled || activeDisplay != null || shop.isLeftShop || shop.isDeleted || !shop.isLoaded) return
         val location = displayLocation ?: return
         if (location.world == null) return
         val event = ShopDisplayItemSpawnEvent(shop, originalItemStack, DisplayType.VIRTUALITEM)
@@ -119,10 +120,9 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
         val state = activeDisplay ?: return
         activeDisplay = null
         VirtualDisplayItemManager.remove(state.chunk, this)
-        val packets = PacketEvents.getAPI().playerManager
         for (id in viewers) {
             val player = Bukkit.getPlayer(id) ?: continue
-            packets.sendPacket(player, WrapperPlayServerDestroyEntities(entityId))
+            sendPacket(player, WrapperPlayServerDestroyEntities(entityId))
         }
         viewers.clear()
     }
@@ -136,22 +136,35 @@ class VirtualDisplayItem(shop: Shop) : AbstractDisplayItem(shop) {
     @Synchronized
     fun sendFakeItem(player: Player) {
         val state = activeDisplay ?: return
-        if (!viewers.add(player.uniqueId)) return
-        val packets = PacketEvents.getAPI().playerManager
-        packets.sendPacket(
+        if (!player.isOnline || !viewers.add(player.uniqueId)) return
+        val spawned = sendPacket(
             player,
             WrapperPlayServerSpawnEntity(
                 entityId, Optional.of(entityUuid), EntityTypes.ITEM, state.position,
                 0f, 0f, 0f, 0, Optional.of(Vector3d.zero())
             )
-        )
-        packets.sendPacket(player, WrapperPlayServerEntityMetadata(entityId, state.metadata))
+        ) && sendPacket(player, WrapperPlayServerEntityMetadata(entityId, state.metadata))
+        // 送れなかった相手は次のチャンク送信で送り直せるよう表示中として扱わない
+        if (!spawned) viewers.remove(player.uniqueId)
+    }
+
+    /**
+     * 1 人のプレイヤーへパケットを送る。PacketEvents の送信は Netty のチャネルへ書き込むだけなので
+     * どのスレッドからでもよく、相手のプレイヤーを所有するリージョンに触れない。
+     * 切断中などで送れない相手がいても他のプレイヤーへの送信を止めない。
+     */
+    private fun sendPacket(player: Player, packet: PacketWrapper<*>): Boolean = try {
+        PacketEvents.getAPI().playerManager.sendPacket(player, packet)
+        true
+    } catch (exception: RuntimeException) {
+        Util.debugLog("Could not send a virtual display packet to ${player.name}: ${exception.message}")
+        false
     }
 
     @Synchronized
     private fun removeViewer(player: Player, sendDestroy: Boolean) {
         if (viewers.remove(player.uniqueId) && sendDestroy) {
-            PacketEvents.getAPI().playerManager.sendPacket(player, WrapperPlayServerDestroyEntities(entityId))
+            sendPacket(player, WrapperPlayServerDestroyEntities(entityId))
         }
     }
 

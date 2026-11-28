@@ -30,11 +30,16 @@ import org.maxgamer.quickshop.api.event.ShopDisplayItemSpawnEvent
 import org.maxgamer.quickshop.api.shop.AbstractDisplayItem
 import org.maxgamer.quickshop.api.shop.DisplayType
 import org.maxgamer.quickshop.api.shop.Shop
-import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.Util
+import java.util.UUID
 
 /**
  * ショップの上に実体のドロップアイテムを置く表示。エンティティはショップのリージョンで生成・操作する。
+ *
+ * 表示エンティティは永続化しない（[safeGuard] で `isPersistent = false`）。チャンクのアンロードや停止時に
+ * ワールドへ保存されないため、Folia の停止処理で他リージョンの表示を消しに行く必要がない。
+ * 永続化していた旧バージョンの表示が残っていても、エンティティの読み込み時（ChunkListener）と
+ * [removeDupe]（ItemMeta の保護フラグで判定）で除去される。
  */
 class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(shop) {
     private var item: Item? = null
@@ -44,6 +49,8 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         val display = item ?: return false
         if (shop.isLeftShop) return false
         val location = displayLocation ?: return false
+        // 別リージョンへ流された表示は位置を読まずに移動済みとみなす（修正はエンティティの所有スレッドで行う）
+        if (!Bukkit.isOwnedByCurrentRegion(display)) return true
         // チェストの上に落ちる程度のずれ（0.6 ブロック）は許容する
         if (display.location.world != location.world) return true
         return display.location.distance(location) > 0.6
@@ -66,8 +73,10 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         // Folia では同期の Entity#teleport が使えないため、非同期テレポートをエンティティの所有スレッドから呼ぶ
         if (Bukkit.isOwnedByCurrentRegion(display)) {
             display.teleportAsync(location)
-        } else {
-            display.scheduler.run(PLUGIN, { display.teleportAsync(location) }, null)
+        } else if (PLUGIN.isEnabled) {
+            display.scheduler.run(PLUGIN, {
+                if (PLUGIN.isEnabled && display.isValid) display.teleportAsync(location)
+            }, null)
         }
     }
 
@@ -98,32 +107,39 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         if (Bukkit.isOwnedByCurrentRegion(display)) {
             display.remove()
         } else if (PLUGIN.isEnabled) {
+            // 片付けなので予約済みなら無効化後に実行されても構わない。予約できない場合も永続化しないため保存には残らない
             display.scheduler.run(PLUGIN, { display.remove() }, null)
         }
         PLUGIN.server.pluginManager.callEvent(ShopDisplayItemDespawnEvent(shop, originalItemStack, DisplayType.REALITEM))
     }
 
+    /**
+     * 表示位置の周囲にある、このショップの表示（保護フラグ付きのアイテム）のうち管理中のもの以外を除去する。
+     * 管理中の表示が無い場合も、旧バージョンの残留物などを除去する。
+     * 検索は表示エンティティではなく表示位置を中心に行い、所有していないリージョンの範囲は Folia では触らない。
+     */
     override fun removeDupe(): Boolean {
         Util.ensureThread(false)
         if (shop.isLeftShop) return false
-        val display = item
-        if (display == null) {
-            Util.debugLog("Warning: Trying to removeDupe for a null display shop.")
-            return false
-        }
-        val entities = display.getNearbyEntities(1.5, 1.5, 1.5).toMutableList()
+        val keep = item?.uniqueId
+        val centers = ArrayList<Location>(3)
+        displayLocation?.let(centers::add)
         if (shop.isRealDouble) {
-            for (location in listOfNotNull(getDoubleShopDisplayLocations(true), getDoubleShopDisplayLocations(false))) {
-                entities += display.world.getNearbyEntities(location, 1.5, 1.5, 1.5)
-            }
+            centers += listOfNotNull(getDoubleShopDisplayLocations(true), getDoubleShopDisplayLocations(false))
         }
+        val checked = HashSet<UUID>()
         var removed = false
-        for (entity in entities) {
-            if (entity !is Item || entity.uniqueId == display.uniqueId) continue
-            if (checkIsTargetShopDisplay(entity.itemStack, shop)) {
-                Util.debugLog("Removing a duped ItemEntity ${entity.uniqueId} at ${entity.location}")
-                entity.remove()
-                removed = true
+        for (center in centers) {
+            val world = center.world ?: continue
+            if (!Bukkit.isOwnedByCurrentRegion(center)) continue
+            for (entity in world.getNearbyEntities(center, 1.5, 1.5, 1.5)) {
+                if (entity !is Item || entity.uniqueId == keep || !checked.add(entity.uniqueId)) continue
+                if (!Bukkit.isOwnedByCurrentRegion(entity)) continue
+                if (checkIsTargetShopDisplay(entity.itemStack, shop)) {
+                    Util.debugLog("Removing a duped ItemEntity ${entity.uniqueId} at ${entity.location}")
+                    entity.remove()
+                    removed = true
+                }
             }
         }
         return removed
@@ -153,11 +169,13 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         entity.isInvulnerable = true
         entity.portalCooldown = Int.MAX_VALUE
         entity.velocity = Vector(0.0, 0.1, 0.0)
+        // 表示はショップの読み込みごとに作り直すので、ワールドに保存させない
+        entity.isPersistent = false
     }
 
     override fun spawn() {
         Util.ensureThread(false)
-        if (shop.isLeftShop || shop.isDeleted || !shop.isLoaded) return
+        if (!PLUGIN.isEnabled || shop.isLeftShop || shop.isDeleted || !shop.isLoaded) return
         val world = shop.location.world
         if (world == null) {
             Util.debugLog("Canceled the displayItem spawning because the location in the world is null.")
@@ -167,9 +185,15 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
             Util.debugLog("Canceled the displayItem spawning because the ItemStack is null.")
             return
         }
-        if (item?.isValid == true) {
-            Util.debugLog("Warning: Spawning the Dropped Item for DisplayItem when there is already an existing Dropped Item, May cause a duplicated Dropped Item!")
-            MsgUtil.debugStackTrace(Thread.currentThread().stackTrace)
+        val existing = item
+        if (existing != null) {
+            if (existing.isValid) {
+                // 重複して生成せず、管理中の表示を使い続ける（位置ずれは checkDisplay が直す）
+                Util.debugLog("Skipped spawning a DisplayItem because the shop already has a valid one: ${existing.uniqueId}")
+                return
+            }
+            // 消えたエンティティへの参照は捨てて作り直す
+            item = null
         }
         val location = displayLocation
         if (location == null || !Util.isDisplayAllowBlock(location.block.type)) {
@@ -188,6 +212,8 @@ class RealDisplayItem internal constructor(shop: Shop) : AbstractDisplayItem(sho
         spawned.itemStack = guarded
         item = spawned
         safeGuard(spawned)
+        // 以前の表示（旧バージョンの残留物や片付け損ね）が残っていれば除去する
+        removeDupe()
     }
 
     override val display: Entity?
