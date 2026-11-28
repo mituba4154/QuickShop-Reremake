@@ -44,7 +44,7 @@ class DatabaseTask @JvmOverloads constructor(
      * キュー処理でコミット結果が確定してから通知するために使う。
      * [Task.edit] 内の実行時例外（ワールド未ロードなど）も失敗として扱い、呼び出し元へ漏らさない。
      */
-    fun execute(connection: Connection): SQLException? = try {
+    internal fun execute(connection: Connection): SQLException? = try {
         connection.prepareStatement(statement).use { prepared ->
             task.edit(prepared)
             prepared.execute()
@@ -56,9 +56,9 @@ class DatabaseTask @JvmOverloads constructor(
         SQLException("Database task failed before completing: $statement", exception)
     }
 
-    fun notifySuccess() = task.onSuccess()
+    internal fun notifySuccess() = task.onSuccess()
 
-    fun notifyFailed(exception: SQLException) = task.onFailed(exception)
+    internal fun notifyFailed(exception: SQLException) = task.onFailed(exception)
 
     override fun toString(): String = "DatabaseTask(statement=$statement, task=$task)"
 

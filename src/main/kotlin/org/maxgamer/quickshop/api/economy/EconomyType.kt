@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is WarpedResultSet.java
+ * This file is a part of project QuickShop, the name is EconomyType.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,14 +17,28 @@
  *
  */
 
-package org.maxgamer.quickshop.api.database;
+package org.maxgamer.quickshop.api.economy
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
+/*
+ * UNKNOWN = FALLBACK TO VAULT
+ * VAULT = USE VAULT API
+ * RESERVE = USE RESERVE API
+ */
+enum class EconomyType(private val id: Int) {
+    UNKNOWN(-1),
+    VAULT(0),
+    //RESERVE(1),
+    //MIXED(2),
+    GEMS_ECONOMY(3),
+    TNE(4);
 
-public interface WarpedResultSet extends AutoCloseable {
-    @Override
-    void close() throws SQLException;
+    fun toID(): Int = id
 
-    ResultSet getResultSet();
+    companion object {
+        @JvmStatic
+        fun fromID(id: Int): EconomyType = entries.firstOrNull { it.id == id } ?: UNKNOWN
+
+        @JvmStatic
+        fun toID(economyType: EconomyType): Int = economyType.id
+    }
 }

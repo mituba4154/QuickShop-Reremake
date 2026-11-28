@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is EconomyCore.java
+ * This file is a part of project QuickShop, the name is EconomyCore.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,20 +17,17 @@
  *
  */
 
-package org.maxgamer.quickshop.api.economy;
+package org.maxgamer.quickshop.api.economy
 
-import org.bukkit.OfflinePlayer;
-import org.bukkit.World;
-import org.bukkit.plugin.Plugin;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-
-import java.util.UUID;
+import org.bukkit.OfflinePlayer
+import org.bukkit.World
+import org.bukkit.plugin.Plugin
+import java.util.UUID
 
 /**
  * @author netherfoam Represents an economy.
  */
-public interface EconomyCore {
+interface EconomyCore {
     /**
      * Deposits a given amount of money from thin air to the given username.
      *
@@ -40,7 +37,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return True if success (Should be almost always)
      */
-    boolean deposit(@NotNull UUID name, double amount, @NotNull World world, @Nullable String currency);
+    fun deposit(name: UUID, amount: Double, world: World, currency: String?): Boolean
 
     /**
      * Deposits a given amount of money from thin air to the given username.
@@ -51,7 +48,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return True if success (Should be almost always)
      */
-    boolean deposit(@NotNull OfflinePlayer trader, double amount, @NotNull World world, @Nullable String currency);
+    fun deposit(trader: OfflinePlayer, amount: Double, world: World, currency: String?): Boolean
 
     /**
      * Formats the given number... E.g. 50.5 becomes $50.5 Dollars, or 50 Dollars 5 Cents
@@ -61,7 +58,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return The balance in human readable text.
      */
-    String format(double balance, @NotNull World world, @Nullable String currency);
+    fun format(balance: Double, world: World, currency: String?): String?
 
     /**
      * Fetches the balance of the given account name
@@ -71,7 +68,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return Their current balance.
      */
-    double getBalance(@NotNull UUID name, @NotNull World world, @Nullable String currency);
+    fun getBalance(name: UUID, world: World, currency: String?): Double
 
     /**
      * Fetches the balance of the given player
@@ -81,7 +78,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return Their current balance.
      */
-    double getBalance(@NotNull OfflinePlayer player, @NotNull World world, @Nullable String currency);
+    fun getBalance(player: OfflinePlayer, world: World, currency: String?): Double
 
     /**
      * Transfers the given amount of money from Player1 to Player2
@@ -93,7 +90,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return true if success (Payer had enough cash, receiver was able to receive the funds)
      */
-    boolean transfer(@NotNull UUID from, @NotNull UUID to, double amount, @NotNull World world, @Nullable String currency);
+    fun transfer(from: UUID, to: UUID, amount: Double, world: World, currency: String?): Boolean
 
     /**
      * Withdraws a given amount of money from the given username and turns it to thin air.
@@ -104,7 +101,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return True if success, false if they didn't have enough cash
      */
-    boolean withdraw(@NotNull UUID name, double amount, @NotNull World world, @Nullable String currency);
+    fun withdraw(name: UUID, amount: Double, world: World, currency: String?): Boolean
 
     /**
      * Withdraws a given amount of money from the given username and turns it to thin air.
@@ -115,7 +112,7 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return True if success, false if they didn't have enough cash
      */
-    boolean withdraw(@NotNull OfflinePlayer trader, double amount, @NotNull World world, @Nullable String currency);
+    fun withdraw(trader: OfflinePlayer, amount: Double, world: World, currency: String?): Boolean
 
     /**
      * Gets the currency does exists
@@ -124,42 +121,39 @@ public interface EconomyCore {
      * @param world    The transaction world
      * @return exists
      */
-    boolean hasCurrency(@NotNull World world, @NotNull String currency);
+    fun hasCurrency(world: World, currency: String): Boolean
 
     /**
      * Gets currency supports status
      *
      * @return true if supports
      */
-    boolean supportCurrency();
+    fun supportCurrency(): Boolean
 
     /**
      * Gets the economy processor last error message
      * @return Error message or null if never happens
      */
-    @Nullable
-    String getLastError();
-
+    val lastError: String?
 
     /**
      * Checks that this economy is valid. Returns false if it is not valid.
      *
      * @return True if this economy will work, false if it will not.
      */
-    boolean isValid();
+    val isValid: Boolean
 
     /**
      * Getting Economy impl name
      *
      * @return Impl name
      */
-    @NotNull String getName();
+    val name: String
 
     /**
      * Getting Economy impl owned by
      *
      * @return Owned by
      */
-    @NotNull Plugin getPlugin();
-
+    val plugin: Plugin
 }

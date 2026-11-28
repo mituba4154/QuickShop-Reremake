@@ -1,5 +1,5 @@
 /*
- * This file is a part of project QuickShop, the name is DatabaseHelper.java
+ * This file is a part of project QuickShop, the name is DatabaseHelper.kt
  *  Copyright (C) PotatoCraft Studio and contributors
  *
  *  This program is free software: you can redistribute it and/or modify it
@@ -17,19 +17,16 @@
  *
  */
 
-package org.maxgamer.quickshop.api.database;
+package org.maxgamer.quickshop.api.database
 
-import org.bukkit.inventory.ItemStack;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.maxgamer.quickshop.api.shop.Shop;
-import org.maxgamer.quickshop.database.DataType;
+import org.bukkit.inventory.ItemStack
+import org.maxgamer.quickshop.api.shop.Shop
+import org.maxgamer.quickshop.database.DataType
+import java.sql.SQLException
+import java.util.UUID
+import java.util.function.Consumer
 
-import java.sql.SQLException;
-import java.util.UUID;
-import java.util.function.Consumer;
-
-public interface DatabaseHelper {
+interface DatabaseHelper {
     /**
      * Creates a column with specific name and data type
      *
@@ -38,21 +35,21 @@ public interface DatabaseHelper {
      * @param type       The data type
      * @return Create result
      */
-    boolean createColumn(@NotNull String tableName, @NotNull String columnName, @NotNull DataType type);
+    fun createColumn(tableName: String, columnName: String, type: DataType): Boolean
 
     /**
      * Cleanup transaction messages that saved in database
      *
      * @param weekAgo How many weeks ago messages should we clean up
      */
-    void cleanMessage(long weekAgo);
+    fun cleanMessage(weekAgo: Long)
 
     /**
      * Purge and clean all saved transaction message in data that should send to specific player
      *
      * @param player The player
      */
-    void cleanMessageForPlayer(@NotNull UUID player);
+    fun cleanMessageForPlayer(player: UUID)
 
     /**
      * Create a shop data record sand save into database
@@ -61,14 +58,14 @@ public interface DatabaseHelper {
      * @param onSuccess Success callback
      * @param onFailed  Fails callback
      */
-    void createShop(@NotNull Shop shop, @Nullable Runnable onSuccess, @Nullable Consumer<SQLException> onFailed);
+    fun createShop(shop: Shop, onSuccess: Runnable?, onFailed: Consumer<SQLException>?)
 
     /**
      * Remove a shop data record from database
      *
      * @param shop The shop
      */
-    void removeShop(Shop shop);
+    fun removeShop(shop: Shop)
 
     /**
      * Remove a shop data record from database
@@ -78,7 +75,7 @@ public interface DatabaseHelper {
      * @param y     Shop Y
      * @param z     Shop Z
      */
-    void removeShop(String world, int x, int y, int z);
+    fun removeShop(world: String?, x: Int, y: Int, z: Int)
 
     /**
      * Select all messages that saved in the database
@@ -86,7 +83,8 @@ public interface DatabaseHelper {
      * @return Query result set
      * @throws SQLException Any errors related to SQL Errors
      */
-    WarpedResultSet selectAllMessages() throws SQLException;
+    @Throws(SQLException::class)
+    fun selectAllMessages(): WarpedResultSet
 
     /**
      * Select specific table content
@@ -94,7 +92,8 @@ public interface DatabaseHelper {
      * @return Query result set
      * @throws SQLException Any errors related to SQL Errors
      */
-    WarpedResultSet selectTable(String table) throws SQLException;
+    @Throws(SQLException::class)
+    fun selectTable(table: String?): WarpedResultSet
 
     /**
      * Select all shops that saved in the database
@@ -102,7 +101,8 @@ public interface DatabaseHelper {
      * @return Query result set
      * @throws SQLException Any errors related to SQL Errors
      */
-    WarpedResultSet selectAllShops() throws SQLException;
+    @Throws(SQLException::class)
+    fun selectAllShops(): WarpedResultSet
 
     /**
      * Create a transaction message record and save into database
@@ -111,8 +111,7 @@ public interface DatabaseHelper {
      * @param message The message content
      * @param time    System time
      */
-    void saveOfflineTransactionMessage(@NotNull UUID player, @NotNull String message, long time);
-
+    fun saveOfflineTransactionMessage(player: UUID, message: String, time: Long)
 
     /**
      * Upgrade legacy name based data record to uniqueId based record
@@ -123,7 +122,7 @@ public interface DatabaseHelper {
      * @param z         Shop Z
      * @param worldName Shop World
      */
-    void updateOwner2UUID(@NotNull String ownerUUID, int x, int y, int z, @NotNull String worldName);
+    fun updateOwner2UUID(ownerUUID: String, x: Int, y: Int, z: Int, worldName: String)
 
     /**
      * Update external cache data
@@ -133,7 +132,7 @@ public interface DatabaseHelper {
      * @param space The shop remaining space
      * @param stock The shop remaining stock
      */
-    void updateExternalInventoryProfileCache(@NotNull Shop shop, int space, int stock);
+    fun updateExternalInventoryProfileCache(shop: Shop, space: Int, stock: Int)
 
     /**
      * Update a shop data into the database
@@ -152,15 +151,16 @@ public interface DatabaseHelper {
      * @param disableDisplay Shop display disabled status
      * @param taxAccount     Shop specific tax account
      */
-    void updateShop(@NotNull String owner, @NotNull ItemStack item, int unlimited, int shopType,
-                    double price, int x, int y, int z, @NotNull String world, @NotNull String extra,
-                    @Nullable String currency, boolean disableDisplay, @Nullable String taxAccount);
+    fun updateShop(
+        owner: String, item: ItemStack, unlimited: Int, shopType: Int,
+        price: Double, x: Int, y: Int, z: Int, world: String, extra: String,
+        currency: String?, disableDisplay: Boolean, taxAccount: String?
+    )
 
     /**
      * Insert a history record into logs table
      *
      * @param rec Record object that can be serialized by Gson.
      */
-    void insertHistoryRecord(Object rec);
-
+    fun insertHistoryRecord(rec: Any)
 }
