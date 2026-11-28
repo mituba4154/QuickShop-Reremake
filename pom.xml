@@ -511,13 +511,6 @@
             <version>1.7.1-modified</version>
             <scope>compile</scope>
         </dependency>
-        <dependency>
-            <groupId>tne.tne</groupId>
-            <artifactId>TheNewEconomy</artifactId>
-            <scope>system</scope>
-            <version>0.1.1.17-PRE-2</version>
-            <systemPath>${project.basedir}/lib/TNE-0.1.1.17-PRE-2.jar</systemPath>
-        </dependency>
         <!--        <dependency>-->
         <!--            <groupId>com.github.simplix-softworks</groupId>-->
         <!--            <artifactId>SimplixStorage</artifactId>-->
