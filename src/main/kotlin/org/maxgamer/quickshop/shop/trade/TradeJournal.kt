@@ -62,7 +62,8 @@ class TradeJournal(private val plugin: QuickShop) {
     private val directory = File(plugin.dataFolder, "trade-journal")
     private val pendingDirectory = File(directory, "pending")
     private val unresolvedDirectory = File(directory, "unresolved")
-    private val adminLog = File(directory, "admin-actions.jsonl")
+    /** 管理操作の履歴。ジャーナルとして読み込まれないよう、別のディレクトリに置く */
+    private val adminLog = File(File(directory, "audit"), "admin-actions.jsonl")
 
     /** 返金の確認トークン。専用スレッドだけが触る */
     private val refundTokens = HashMap<String, RefundToken>()
@@ -302,7 +303,7 @@ class TradeJournal(private val plugin: QuickShop) {
             addProperty("result", result)
             reason?.let { addProperty("reason", it) }
         }
-        directory.mkdirs()
+        adminLog.parentFile.mkdirs()
         FileChannel.open(adminLog.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND).use { channel ->
             channel.write(java.nio.ByteBuffer.wrap((gson.toJson(entry) + System.lineSeparator()).toByteArray(StandardCharsets.UTF_8)))
             channel.force(false)
@@ -781,8 +782,9 @@ class TradeJournal(private val plugin: QuickShop) {
             plugin.logger.severe("============================================================")
             plugin.logger.severe("QuickShop found $unresolvedTrades trades that did not finish cleanly before the last shutdown or crash")
             plugin.logger.severe("(unknown payment result, interrupted while items were held, or failed compensation).")
-            plugin.logger.severe("QuickShop does NOT retry or refund them automatically. Review the last record of each trade id and")
-            plugin.logger.severe("reconcile balances/items manually (escrow items are stored as Util.serialize YAML), then delete the files:")
+            plugin.logger.severe("After the economy loads, QuickShop closes entries without side effects and runs only refunds whose")
+            plugin.logger.severe("amount, account and economy service are confirmed. Unknown payments and items are never retried, refunded")
+            plugin.logger.severe("or handed out automatically: review them with /qs tradestatus list. Journal files:")
             moved.forEach { plugin.logger.severe(" - $it") }
             plugin.logger.severe("============================================================")
         }

@@ -241,8 +241,8 @@ permissions:
     description: Permission to use /qs recovery. !WARNING! DO NOT EXECUTE THIS COMMAND IF YOU DON'T KNOW WHAT YOU'RE DOING.
     default: op
   quickshop.recovery.refund:
-    description: Permission to refund confirmed trade payments with /qs tradestatus <id> refund. Requires a confirmation token.
-    default: false
+    description: Permission to refund confirmed trade payments with /qs tradestatus <id> refund (console only). Requires a confirmation token.
+    default: op
   quickshop.removeall.other:
     description: Permission to use /qs removeall <player> to remove other player's shops.
     default: op

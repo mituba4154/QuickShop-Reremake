@@ -165,8 +165,13 @@ object JournalRecovery {
         if (settlement == "UNKNOWN" || settlement == "PENDING" || record.flag("economyOutcomeUnknown") == true) {
             return RecoveryCategory.SETTLEMENT_UNKNOWN
         }
-        // 取り出し・受け渡しの後に異常終了した品物は、ワールドの保存状態を確定できないので自動で配らない
-        return RecoveryCategory.ITEMS_UNKNOWN
+        // 取り出し・受け渡しの途中で止まった品物は、ワールドの保存状態を確定できないので自動で配らない
+        val itemsUnsettled = record.flag("escrowHeld") == true || record.flag("inventoryOutcomeUnknown") == true ||
+            record.flag("pendingDeliveryIntent") == true || (escrowOrigin != "NONE" && record.flag("itemsDelivered") != true &&
+            (record.text("goodsTo") ?: "NONE") == "NONE")
+        if (itemsUnsettled) return RecoveryCategory.ITEMS_UNKNOWN
+        // 品物の行き先は確定しているが、決済の取り消しが完了していないなど、決済の照合が必要
+        return RecoveryCategory.SETTLEMENT_UNKNOWN
     }
 
     fun recordedEconomy(record: JsonObject): EconomyIdentity? =
