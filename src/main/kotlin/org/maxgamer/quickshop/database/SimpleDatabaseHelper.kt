@@ -495,8 +495,9 @@ class SimpleDatabaseHelper @Throws(SQLException::class) constructor(
      * @return Reloading success
      */
     @Throws(Exception::class)
-    override fun reloadModule(): ReloadResult {
-        init()
-        return ReloadResult(ReloadStatus.SUCCESS, null, null)
-    }
+    /**
+     * 接続先とテーブルは起動時に確定する。再読み込みでは同期の DB 問い合わせ（テーブル・列の確認）を
+     * 反映スレッドで行わず、データベース設定の変更はサーバーの再起動で反映する。
+     */
+    override fun reloadModule(): ReloadResult = ReloadResult(ReloadStatus.REQUIRE_RESTART, "Database settings apply after a restart", null)
 }

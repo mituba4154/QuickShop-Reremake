@@ -105,6 +105,7 @@ import org.maxgamer.quickshop.util.envcheck.EnvironmentChecker
 import org.maxgamer.quickshop.util.matcher.item.BukkitItemMatcherImpl
 import org.maxgamer.quickshop.util.matcher.item.QuickShopItemMatcherImpl
 import org.maxgamer.quickshop.util.reload.ReloadManager
+import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.watcher.CalendarWatcher
 import org.maxgamer.quickshop.watcher.DisplayAutoDespawnWatcher
 import org.maxgamer.quickshop.watcher.DisplayWatcher
@@ -571,15 +572,24 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         try {
             Bukkit.getAsyncScheduler().runNow(this) {
                 try {
-                    val snapshot = configProvider.loadSnapshot()
+                    val snapshot = configProvider.loadSnapshot(fallbackToDefault = false)
+                    // 解析・検証は非同期で行い、不正な値があれば反映せず現在の設定を保つ
+                    val problems = validateConfiguration(snapshot)
+                    require(problems.isEmpty()) { "The new configuration was rejected: " + problems.joinToString("; ") }
                     Bukkit.getGlobalRegionScheduler().run(this) {
+                        val previous = org.bukkit.configuration.file.YamlConfiguration()
                         try {
                             check(isEnabled) { "QuickShop was disabled during reload" }
+                            previous.loadFromString(config.saveToString())
+                            warnRestartRequired(previous, snapshot)
                             configProvider.install(snapshot)
                             applyReloadedConfiguration()
-                            reloadManager.reload()
+                            val failed = reloadManager.reload().filterValues { it.status == ReloadStatus.EXCEPTION }
+                            check(failed.isEmpty()) { "Modules failed to reload: " + failed.keys.joinToString() }
                             result.complete(Unit)
-                        } catch (failure: RuntimeException) {
+                        } catch (failure: Exception) {
+                            // 一部だけ新しい設定になった状態で取引を続けないよう、正常だった設定へ戻す
+                            restoreConfiguration(previous, failure)
                             result.completeExceptionally(failure)
                         }
                     }
@@ -591,6 +601,51 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             result.completeExceptionally(failure)
         }
         return result
+    }
+
+    /** 再読み込みする設定の明らかな不正値を挙げる（反映前に非同期で呼ぶ） */
+    private fun validateConfiguration(snapshot: org.bukkit.configuration.file.YamlConfiguration): List<String> {
+        val problems = ArrayList<String>()
+        if (EconomyType.fromID(snapshot.getInt("economy-type")) == EconomyType.UNKNOWN) problems += "economy-type is unknown"
+        fun amount(key: String, below: Double = Double.POSITIVE_INFINITY) {
+            if (!snapshot.contains(key)) return
+            val value = snapshot.getDouble(key)
+            if (!value.isFinite() || value < 0 || value >= below) problems += "$key must be a finite number in [0, $below)"
+        }
+        amount("tax", 1.0)
+        amount("shop.cost")
+        amount("shop.ongoing-fee.cost-per-shop")
+        amount("shop.fee-for-price-change")
+        if (snapshot.contains("shop.ongoing-fee.ticks") && snapshot.getInt("shop.ongoing-fee.ticks") <= 0) {
+            problems += "shop.ongoing-fee.ticks must be positive"
+        }
+        return problems
+    }
+
+    /** 再読み込みでは安全に切り替えられず、サーバーの再起動で反映される設定の変更を知らせる */
+    private fun warnRestartRequired(previous: org.bukkit.configuration.ConfigurationSection,
+                                    next: org.bukkit.configuration.ConfigurationSection) {
+        val changed = RESTART_REQUIRED_KEYS.filter { key ->
+            val before = previous.get(key)
+            val after = next.get(key)
+            val text = { value: Any? -> (value as? org.bukkit.configuration.ConfigurationSection)?.getValues(true)?.toString() ?: value?.toString() }
+            text(before) != text(after)
+        }
+        if (changed.isNotEmpty()) {
+            logger.warning("These settings changed but only take effect after a server restart: ${changed.joinToString()}")
+        }
+    }
+
+    private fun restoreConfiguration(previous: org.bukkit.configuration.file.YamlConfiguration, failure: Exception) {
+        logger.log(Level.SEVERE, "Configuration reload failed; restoring the previous configuration.", failure)
+        if (previous.getKeys(false).isEmpty()) return
+        try {
+            configProvider.install(previous)
+            applyReloadedConfiguration()
+            reloadManager.reload()
+        } catch (restoreFailure: Exception) {
+            logger.log(Level.SEVERE, "Could not restore the previous configuration; restart the server.", restoreFailure)
+        }
     }
 
     /** onEnable より前に呼ばれ、インスタンスを最初に用意する */
@@ -1731,6 +1786,12 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             "disabled-metrics", "anonymous-metrics", "updater", "auto-report-errors", "chat-type", "server-platform",
             "force-bukkit-chat-handler", "shop.remove-protection-trigger", "shop.max-shops-checks-in-once",
             "database.auto-fix-encoding-issue-in-database", "lockette.enable", "plugin.Multiverse-Core", "debug.shop-deletion"
+        )
+
+        /** 再読み込みでは切り替えられず、再起動で反映される設定（接続・経済・連携の登録・定期タスクの登録） */
+        private val RESTART_REQUIRED_KEYS = listOf(
+            "database", "economy-type", "plugin", "integration", "shop.ongoing-fee.enable", "shop.ongoing-fee.ticks",
+            "shop.display-items-check-ticks", "shop.display-auto-despawn"
         )
 
         /** 現在有効な QuickShop のインスタンス */

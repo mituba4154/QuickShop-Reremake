@@ -65,7 +65,11 @@ class ConfigProvider(plugin: QuickShop, private val configFile: File) : QuickSho
         config = snapshot
     }
 
-    internal fun loadSnapshot(defaults: Boolean = false): YamlConfiguration {
+    /**
+     * 設定ファイルを読む。[fallbackToDefault] が false（稼働中の再読み込み）の場合、解析に失敗したら例外を投げ、
+     * 既定の設定へは切り替えない（正常に動いていた設定を保つため）。
+     */
+    internal fun loadSnapshot(defaults: Boolean = false, fallbackToDefault: Boolean = true): YamlConfiguration {
         if (!configFile.exists()) {
             plugin.saveDefaultConfig()
         }
@@ -85,6 +89,9 @@ class ConfigProvider(plugin: QuickShop, private val configFile: File) : QuickSho
             }
             if (defaults) {
                 throw IllegalStateException("Failed to load default configuration " + configFile.name, exception)
+            }
+            if (!fallbackToDefault) {
+                throw IllegalStateException("Cannot parse " + configFile.name + "; keeping the current configuration", exception)
             }
             logger.log(Level.SEVERE, "Cannot reading the configuration " + configFile.name + ", doing backup configuration and use default", exception)
             try {
