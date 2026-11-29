@@ -24,6 +24,7 @@ import org.bukkit.command.CommandSender
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.command.deleteOnShopThread
+import org.maxgamer.quickshop.command.dispatchShopsInBatches
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.util.Util
 
@@ -38,14 +39,10 @@ class SubCommand_RemoveWorld(private val plugin: QuickShop) : CommandHandler<Com
             plugin.sendText(sender, "world-not-exists", cmdArg[0])
             return
         }
-        var shopsDeleted = 0
-        for (shop in plugin.shopManager.allShops) {
-            if (shop.location.world == world) {
-                // 他リージョンのショップはそのリージョンで削除する
-                plugin.deleteOnShopThread(shop)
-                shopsDeleted++
-            }
-        }
+        val targets = plugin.shopManager.allShops.filter { it.location.world == world }
+        // 他リージョンのショップはそのリージョンで削除する。件数が多くても一度にタスクを積まない
+        plugin.dispatchShopsInBatches(targets, { plugin.deleteOnShopThread(it) })
+        val shopsDeleted = targets.size
         Util.debugLog("Successfully deleted all shops in world ${cmdArg[0]}!")
         plugin.sendText(sender, "shops-removed-in-world", shopsDeleted.toString(), world.name)
     }

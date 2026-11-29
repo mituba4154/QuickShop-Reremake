@@ -25,6 +25,7 @@ import org.bukkit.command.CommandSender
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.command.deleteOnShopThread
+import org.maxgamer.quickshop.command.dispatchShopsInBatches
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.util.PlayerFinder
 import org.maxgamer.quickshop.util.Util
@@ -64,22 +65,19 @@ class SubCommand_RemoveAll(private val plugin: QuickShop) : CommandHandler<Comma
             }
             target = sender.uniqueId
         }
-        var removed = 0
-        for (shop in shops) {
-            if (shop.owner == target) {
-                plugin.logEvent(
-                    ShopRemoveLog(
-                        Util.getSenderUniqueId(sender),
-                        "Deleting shop $shop as requested by the /qs removeall command.",
-                        shop.saveToInfoStorage()
-                    )
+        val targets = shops.filter { it.owner == target }
+        for (shop in targets) {
+            plugin.logEvent(
+                ShopRemoveLog(
+                    Util.getSenderUniqueId(sender),
+                    "Deleting shop $shop as requested by the /qs removeall command.",
+                    shop.saveToInfoStorage()
                 )
-                // 他リージョンのショップはそのリージョンで削除する
-                plugin.deleteOnShopThread(shop)
-                removed++
-            }
+            )
         }
-        plugin.sendText(sender, "command.some-shops-removed", removed.toString())
+        // 他リージョンのショップはそのリージョンで削除する。件数が多くても一度にタスクを積まない
+        plugin.dispatchShopsInBatches(targets, { plugin.deleteOnShopThread(it) })
+        plugin.sendText(sender, "command.some-shops-removed", targets.size.toString())
     }
 
     override fun onTabComplete(sender: CommandSender, commandLabel: String, cmdArg: Array<String>): List<String>? =

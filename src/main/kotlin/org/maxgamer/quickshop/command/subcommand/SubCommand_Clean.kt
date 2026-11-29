@@ -21,6 +21,7 @@ package org.maxgamer.quickshop.command.subcommand
 
 import org.bukkit.command.CommandSender
 import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.command.dispatchShopsInBatches
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.command.sendText
@@ -44,7 +45,7 @@ class SubCommand_Clean(private val plugin: QuickShop) : CommandHandler<CommandSe
                 plugin.sendText(sender, "command.cleaned", cleaned.get().toString())
             }
         }
-        for (shop in shops) {
+        plugin.dispatchShopsInBatches(shops, { shop ->
             val location = shop.location
             try {
                 plugin.server.regionScheduler.execute(plugin, location) {
@@ -53,9 +54,8 @@ class SubCommand_Clean(private val plugin: QuickShop) : CommandHandler<CommandSe
                             remove(sender, shop)
                             cleaned.incrementAndGet()
                         }
-                    } catch (missing: IllegalStateException) {
-                        remove(sender, shop) // The shop is not there anymore, remove it
                     } catch (failure: RuntimeException) {
+                        // Folia の所有権違反も IllegalStateException になるので、例外だけを理由に削除しない
                         plugin.logger.log(Level.WARNING, "Failed to clean the shop $shop", failure)
                     } finally {
                         finished()
@@ -65,8 +65,7 @@ class SubCommand_Clean(private val plugin: QuickShop) : CommandHandler<CommandSe
                 plugin.logger.log(Level.WARNING, "Failed to schedule the clean check for $shop", failure)
                 finished()
             }
-        }
-        finished()
+        }, ::finished)
     }
 
     // 販売中で在庫が無く、ダブルチェストではないコンテナショップは安全に削除できる

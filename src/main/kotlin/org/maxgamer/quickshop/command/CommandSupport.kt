@@ -107,6 +107,32 @@ internal fun QuickShop.runOnShopThread(shop: Shop, action: () -> Unit) {
     }
 }
 
+/**
+ * 多数のショップへの一括操作を、グローバルリージョンから 1 ティックあたり [SHOP_BATCH_PER_TICK] 件ずつ振り分ける
+ * （タスクを一度に大量生成しない）。[dispatch] は各ショップについて一度呼ばれ、所有スレッドへの引き継ぎは呼び出し側が行う。
+ * 振り分けを終えたら [done] を呼ぶ。QuickShop が無効化されたら残りは処理しない。
+ */
+internal fun QuickShop.dispatchShopsInBatches(shops: Collection<Shop>, dispatch: (Shop) -> Unit, done: () -> Unit = {}) {
+    val pending = java.util.ArrayDeque(shops)
+    fun next() {
+        if (!isEnabled) return
+        var sent = 0
+        while (sent < SHOP_BATCH_PER_TICK) {
+            val shop = pending.pollFirst() ?: break
+            sent++
+            try {
+                dispatch(shop)
+            } catch (failure: RuntimeException) {
+                logger.log(Level.WARNING, "Failed to dispatch the bulk operation for $shop", failure)
+            }
+        }
+        if (pending.isEmpty()) done() else Bukkit.getGlobalRegionScheduler().runDelayed(this, { next() }, 1)
+    }
+    Bukkit.getGlobalRegionScheduler().execute(this) { next() }
+}
+
+private const val SHOP_BATCH_PER_TICK = 64
+
 /** ショップを所有するスレッドで、まだ削除されていなければ削除する。 */
 internal fun QuickShop.deleteOnShopThread(shop: Shop) {
     runOnShopThread(shop) {

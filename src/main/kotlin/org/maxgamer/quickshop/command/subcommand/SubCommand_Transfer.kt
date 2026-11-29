@@ -24,6 +24,7 @@ import org.bukkit.entity.Player
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.api.shop.Shop
+import org.maxgamer.quickshop.command.dispatchShopsInBatches
 import org.maxgamer.quickshop.command.runOnShopThread
 import org.maxgamer.quickshop.command.sendText
 import org.maxgamer.quickshop.util.PlayerFinder
@@ -89,9 +90,9 @@ class SubCommand_Transfer(private val plugin: QuickShop) : CommandHandler<Player
             }
         }
         // 看板の更新を伴うため、各ショップを所有するスレッドで所有者を変える
-        for (shop in shopList) {
-            plugin.runOnShopThread(shop) { shop.owner = targetPlayerUUID }
-        }
+        plugin.dispatchShopsInBatches(shopList, { shop ->
+            plugin.runOnShopThread(shop) { if (!shop.isDeleted) shop.owner = targetPlayerUUID }
+        })
         return true
     }
 
