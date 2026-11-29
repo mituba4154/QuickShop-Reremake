@@ -95,6 +95,27 @@
                                 implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                             <mainClass>org.maxgamer.quickshop.javaw.bootstrap.Bootstrap</mainClass>
                         </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>LICENSE</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>LICENSE.txt</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>NOTICE</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/LICENSE</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/LICENSE.txt</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/NOTICE</resource>
+                        </transformer>
+                        <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                            <resource>META-INF/NOTICE.txt</resource>
+                        </transformer>
                     </transformers>
                     <filters>
                         <filter>
@@ -104,12 +125,9 @@
                                 <exclude>META-INF/*.DSA</exclude>
                                 <exclude>META-INF/*.RSA</exclude>
                                 <exclude>META-INF/*.kotlin_module</exclude>
-                                <exclude>META-INF/*.txt</exclude>
                                 <exclude>META-INF/proguard/*</exclude>
                                 <exclude>META-INF/services/*</exclude>
                                 <exclude>META-INF/versions/9/*</exclude>
-                                <exclude>*License*</exclude>
-                                <exclude>*LICENSE*</exclude>
                             </excludes>
                         </filter>
                     </filters>
@@ -125,6 +143,13 @@
             </plugin>
         </plugins>
         <resources>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <filtering>false</filtering>
+                <includes>
+                    <include>LICENSE</include>
+                </includes>
+            </resource>
             <resource>
                 <targetPath>.</targetPath>
                 <filtering>true</filtering>
