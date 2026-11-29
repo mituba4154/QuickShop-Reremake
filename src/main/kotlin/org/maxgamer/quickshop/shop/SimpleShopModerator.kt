@@ -115,7 +115,8 @@ class SimpleShopModerator : ShopModerator, Cloneable {
         @JvmStatic
         @Throws(JsonSyntaxException::class)
         fun deserialize(serilized: String): ShopModerator =
-            JsonUtil.regular().fromJson(serilized, SimpleShopModerator::class.java)
+            // 整数配列で保存された UUID（Adventure 5 の Gson 設定で書かれたデータ）も読めるよう、互換アダプター付きで読む
+            JsonUtil.getGson().fromJson(serilized, SimpleShopModerator::class.java)
 
         @JvmStatic
         fun serialize(shopModerator: ShopModerator): String =

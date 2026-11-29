@@ -42,11 +42,41 @@ object JsonUtil {
     private val STANDARD_GSON: Gson = baseBuilder().create()
     private val PRETTY_PRINT_GSON: Gson = baseBuilder().setPrettyPrinting().create()
 
+    /*
+     * Adventure 4.15 以降の populator は UUID を整数配列で書く型アダプターを登録する。サーバーが提供する Adventure の版で
+     * 保存形式が変わり、上流の QuickShop や旧データの読み込み側が読めなくなるため、後から登録した [CompatibleUuidAdapter]
+     * （後の登録が優先される）で上書きし、保存は常に従来の文字列形式にする。
+     */
     private fun baseBuilder(): GsonBuilder = GsonComponentSerializer.gson().populator().apply(GsonBuilder())
+        .registerTypeAdapter(java.util.UUID::class.java, CompatibleUuidAdapter)
         .enableComplexMapKeySerialization()
         .setExclusionStrategies(HiddenAnnotationExclusionStrategy())
         .serializeNulls()
         .disableHtmlEscaping()
+
+    /** UUID を従来の文字列で書き、文字列と整数配列（Adventure 5 の既定）のどちらも読む */
+    private object CompatibleUuidAdapter : com.google.gson.TypeAdapter<java.util.UUID>() {
+        override fun write(out: com.google.gson.stream.JsonWriter, value: java.util.UUID?) {
+            if (value == null) out.nullValue() else out.value(value.toString())
+        }
+
+        override fun read(reader: JsonReader): java.util.UUID? = when (reader.peek()) {
+            com.google.gson.stream.JsonToken.NULL -> {
+                reader.nextNull()
+                null
+            }
+            com.google.gson.stream.JsonToken.BEGIN_ARRAY -> {
+                reader.beginArray()
+                val parts = IntArray(4) { reader.nextInt() }
+                reader.endArray()
+                java.util.UUID(
+                    (parts[0].toLong() shl 32) or (parts[1].toLong() and 0xFFFFFFFFL),
+                    (parts[2].toLong() shl 32) or (parts[3].toLong() and 0xFFFFFFFFL)
+                )
+            }
+            else -> java.util.UUID.fromString(reader.nextString())
+        }
+    }
 
     @JvmStatic
     fun regular(): Gson = REGULAR_GSON
