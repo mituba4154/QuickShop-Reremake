@@ -183,7 +183,25 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             return
         }
         val buys = session.kind == TradeKind.PLAYER_BUYS
-        val capacity = (if (buys) shop.remainingStock else shop.remainingSpace).let { if (it == -1) 10000 else it }
+        if (shop is ContainerShop) {
+            shop.withTradeCapacity(buys) { capacity ->
+                onShop(session, { prepareShopTrade(session, capacity) },
+                    { returnEscrowAndFail(session, "the shop region is unavailable", "chest-was-removed") })
+            }
+        } else {
+            prepareShopTrade(session, if (buys) shop.remainingStock else shop.remainingSpace)
+        }
+    }
+
+    private fun prepareShopTrade(session: TradeSession, available: Int) {
+        val shop = session.shop
+        val problem = shopProblem(session)
+        if (problem != null) {
+            returnEscrowAndFail(session, "shop changed while checking capacity", problem)
+            return
+        }
+        val buys = session.kind == TradeKind.PLAYER_BUYS
+        val capacity = if (available == -1) 10000 else available
         if (capacity < session.amount) {
             val key = if (buys) "shop-stock-too-low" else "shop-has-no-space"
             plugin.text().of(session.trader, key, capacity.toString(), MsgUtil.getTranslateText(shop.item)).send()
@@ -205,29 +223,36 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         session.payee = if (buys) ownerPaid else session.trader
         session.taxAccount = manager.taxAccountFor(shop)
         if (buys && !session.legacyTransfer && !session.snapshot.virtualStock) {
-            val chest = (shop as ContainerShop).inventory
-            val reservation = chest?.let { ShopInventoryTransfer.planTake(it, session.units, shop::matches) }
+            reserveStock(session)
+            return
+        }
+        checkDestination(session)
+    }
+
+    private fun reserveStock(session: TradeSession) {
+        val shop = session.shop
+        val unavailable = { returnEscrowAndFail(session, "the shop inventory is unavailable", "shop-has-changed") }
+        onStockInventory(session, { chest ->
+            val reservation = ShopInventoryTransfer.planTake(chest, session.units, shop::matches)
             if (reservation == null) {
-                plugin.text().of(session.trader, "shop-stock-too-low", capacity.toString(), MsgUtil.getTranslateText(shop.item)).send()
+                val available = Util.countItems(chest, shop)
+                plugin.text().of(session.trader, "shop-stock-too-low", available.toString(), MsgUtil.getTranslateText(shop.item)).send()
                 fail(session, "could not take the items from the shop")
-                return
+                return@onStockInventory
             }
             session.planEscrow(EscrowOrigin.SHOP, reservation.items)
             checkpoint(session, { returnEscrowAndFail(session, "could not journal the shop reservation", "purchase-failed") }) {
-                onShop(session, {
-                    val current = if (shopProblem(session) == null) shop.inventory else null
-                    if (current == null || !reservation.apply(current)) {
+                onStockInventory(session, { current ->
+                    if (!reservation.apply(current)) {
                         returnEscrowAndFail(session, "shop inventory changed before reservation", "shop-has-changed")
                     } else {
                         session.escrowHeld = true
                         refreshSigns(shop)
                         checkDestination(session)
                     }
-                }, { fail(session, "the shop region is unavailable before reservation") })
+                }, unavailable)
             }
-            return
-        }
-        checkDestination(session)
+        }, unavailable)
     }
 
     private fun checkDestination(session: TradeSession) {
@@ -244,12 +269,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         } else if (session.snapshot.virtualStock) {
             settle(session)
         } else {
-            val chest = (session.shop as ContainerShop).inventory
-            if (chest != null && ShopInventoryTransfer.canPut(chest, session.escrow)) {
-                settle(session)
-            } else {
-                returnEscrowAndFail(session, "the shop cannot fit the reserved items", "purchase-failed")
-            }
+            val unavailable = { returnEscrowAndFail(session, "the shop cannot fit the reserved items", "purchase-failed") }
+            onStockInventory(session, { chest ->
+                if (ShopInventoryTransfer.canPut(chest, session.escrow)) settle(session) else unavailable()
+            }, unavailable)
         }
     }
 
@@ -414,19 +437,25 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             legacyTransfer(session)
             return
         }
-        val shop = session.shop as ContainerShop
-        if (!session.snapshot.virtualStock) {
-            val chest = shop.inventory
-            if (chest == null || !ShopInventoryTransfer.deliver(chest, session.escrow)) {
-                compensate(session, "the shop has no space for the items")
-                return
-            }
+        if (session.snapshot.virtualStock) {
+            completeShopDelivery(session)
+        } else {
+            val unavailable = { compensate(session, "the shop has no space or the inventory is unavailable") }
+            onStockInventory(session, { chest ->
+                if (ShopInventoryTransfer.deliver(chest, session.escrow)) completeShopDelivery(session) else unavailable()
+            }, unavailable)
         }
+    }
+
+    private fun completeShopDelivery(session: TradeSession) {
         // 在庫を数えない無制限ショップは、従来どおり品物を受け取って消費する
         session.releaseEscrow()
         session.itemsDelivered = true
         record(session)
-        finishOnShop(session)
+        onShop(session, { finishOnShop(session) }, {
+            complete(session, "the shop region is unavailable for notifications")
+            showResult(session)
+        })
     }
 
     /**
@@ -602,19 +631,17 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 toPending(session, session.trader, session.escrowYaml, "the trader went offline") { fail(session, reason) }
             })
 
-            EscrowOrigin.SHOP -> onShop(session, {
-                val shop = session.shop
-                val chest = if (shopStillHere(session)) (shop as ContainerShop).inventory else null
-                if (chest != null && ShopInventoryTransfer.put(chest, session.escrow, plugin.logger)) {
+            EscrowOrigin.SHOP -> onStockInventory(session, { chest ->
+                if (ShopInventoryTransfer.put(chest, session.escrow, plugin.logger)) {
                     session.releaseEscrow()
-                    refreshSigns(shop)
+                    refreshSigns(session.shop)
                     fail(session, reason)
                 } else {
                     toPending(session, session.snapshot.owner, session.escrowYaml, "the shop container was unavailable") { fail(session, reason) }
                 }
             }, {
                 toPending(session, session.snapshot.owner, session.escrowYaml, "the shop region was unavailable") { fail(session, reason) }
-            })
+            }, checkTerms = false)
 
             EscrowOrigin.NONE -> fail(session, reason)
         }
@@ -900,6 +927,17 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         OwnerThreads.atLocation(plugin, session.location,
             { if (!stopping) guarded(session) { task() } },
             { if (!stopping) guarded(session) { unavailable() } })
+    }
+
+    private fun onStockInventory(session: TradeSession, task: (Inventory) -> Unit,
+                                 unavailable: () -> Unit, checkTerms: Boolean = true) {
+        onShop(session, {
+            val available = if (checkTerms) shopProblem(session) == null
+                else shopStillHere(session) && session.shop.owner == session.snapshot.owner && Util.isLoaded(session.location)
+            if (!available) unavailable() else (session.shop as ContainerShop).withTradeInventory({ inventory ->
+                if (!stopping) guarded(session) { task(inventory) }
+            }, { if (!stopping) guarded(session, unavailable) })
+        }, unavailable)
     }
 
     /** 段階の中で予期しない例外が出た場合も、取引を宙に浮かせない */

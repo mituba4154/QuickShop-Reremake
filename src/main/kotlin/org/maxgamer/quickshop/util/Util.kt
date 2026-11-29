@@ -176,7 +176,7 @@ object Util {
         }
         val state = b.getState(false)
         if (state is EnderChest) { // BlockState for Mod supporting
-            return quickShop.openInvPlugin != null
+            return if (isFolia()) quickShop.config.getBoolean("plugin.OpenInv") else quickShop.openInvPlugin?.isEnabled == true
         }
         return state is InventoryHolder
     }

@@ -1006,6 +1006,19 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         else -> floor(balance / price).toInt().coerceAtLeast(0)
     }
 
+    internal fun withTradeCapacity(shop: Shop, selling: Boolean, accept: (Int) -> Unit) {
+        if (shop is ContainerShop) {
+            val position = shop.location.clone()
+            shop.withTradeCapacity(selling) { capacity ->
+                OwnerThreads.atLocation(plugin, position, {
+                    if (!shop.isDeleted && shop.isSelling == selling && getShop(position, true) === shop) accept(capacity)
+                }, {})
+            }
+        } else {
+            accept(if (selling) shop.remainingStock else shop.remainingSpace)
+        }
+    }
+
     internal fun notifyStaff(shop: Shop, message: LocalizedMessagePair) {
         val container = ShopTransactionMessageContainer.ofLocalizedMessageWithItem(message, Util.serialize(shop.item), null)
         MsgUtil.send(shop, shop.owner, container)
@@ -1156,22 +1169,23 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                 plugin.text().of(playerId, "shop-has-changed").send()
                 return@atLocation
             }
-            val shopSide = if (buying) shop.remainingSpace else shop.remainingStock
-            tradeBalance(eco, playerId, shop)
-                .whenComplete { balance, failure ->
-                    if (failure != null || balance == null) {
-                        plugin.text().of(playerId, "purchase-failed").send()
-                        return@whenComplete
-                    }
-                    OwnerThreads.forPlayer(plugin, playerId, { player ->
-                        val amount = if (buying) {
-                            amountToSellAll(player, shop, shopSide, balance)
-                        } else {
-                            amountToBuyAll(player, shop, shopSide, balance)
+            withTradeCapacity(shop, !buying) { shopSide ->
+                tradeBalance(eco, playerId, shop)
+                    .whenComplete { balance, failure ->
+                        if (failure != null || balance == null) {
+                            plugin.text().of(playerId, "purchase-failed").send()
+                            return@whenComplete
                         }
-                        if (amount != null) trade(player, eco, info, shop, amount)
-                    }, {})
-                }
+                        OwnerThreads.forPlayer(plugin, playerId, { player ->
+                            val amount = if (buying) {
+                                amountToSellAll(player, shop, shopSide, balance)
+                            } else {
+                                amountToBuyAll(player, shop, shopSide, balance)
+                            }
+                            if (amount != null) trade(player, eco, info, shop, amount)
+                        }, {})
+                    }
+            }
         }, { plugin.text().of(playerId, "chest-was-removed").send() })
     }
 

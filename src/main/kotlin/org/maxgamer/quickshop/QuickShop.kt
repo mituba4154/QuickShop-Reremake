@@ -301,8 +301,8 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (config.getBoolean("plugin.OpenInv")) {
             val openInv = pluginManager.getPlugin("OpenInv")
             openInvPlugin = openInv
-            if (openInv != null && Util.isFolia()) {
-                logger.info("On Folia, ender chest shops can access an online owner whose entity is owned by the shop's region. Offline and cross-region access require a separate inventory path.")
+            if (Util.isFolia()) {
+                logger.info("On Folia, ender chest shops use the online owner's entity scheduler. Offline inventories are unavailable.")
             }
             if (openInv != null && openInv.isEnabled) {
                 try {

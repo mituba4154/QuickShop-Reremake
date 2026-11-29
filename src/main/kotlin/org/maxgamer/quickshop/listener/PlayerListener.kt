@@ -266,15 +266,16 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             shop.onClick()
             shop.setSignText()
             val selling = shop.isSelling
-            val available = if (selling) shop.remainingStock else shop.remainingSpace
-            manager.tradeBalance(economy, playerId, shop)
-                .whenComplete { balance, failure ->
-                    if (failure != null || balance == null) {
-                        plugin.text().of(playerId, "purchase-failed").send()
-                        return@whenComplete
+            manager.withTradeCapacity(shop, selling) { available ->
+                manager.tradeBalance(economy, playerId, shop)
+                    .whenComplete { balance, failure ->
+                        if (failure != null || balance == null) {
+                            plugin.text().of(playerId, "purchase-failed").send()
+                            return@whenComplete
+                        }
+                        OwnerThreads.forPlayer(plugin, playerId, { player -> openTradeMenu(player, shop, available, balance) }, {})
                     }
-                    OwnerThreads.forPlayer(plugin, playerId, { player -> openTradeMenu(player, shop, available, balance) }, {})
-                }
+            }
         }, {})
     }
 

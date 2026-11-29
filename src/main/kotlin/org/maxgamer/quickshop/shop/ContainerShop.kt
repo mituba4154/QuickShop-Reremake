@@ -95,6 +95,7 @@ open class ContainerShop : Shop {
     override val runtimeRandomUniqueId: UUID = UUID.randomUUID()
 
     // 以下の _ 付きフィールドは、副作用のある setter を通さずに読み書きするための実体
+    @Volatile
     private var _moderator: ShopModerator
     private var _price: Double
     private var _shopType: ShopType
@@ -655,32 +656,33 @@ open class ContainerShop : Shop {
     }
 
     override fun getSignText(locale: String): List<ComponentPackage> {
+        val remaining = if (isBuying) remainingSpace else if (isSelling) remainingStock else 0
+        return getSignText(locale, remaining)
+    }
+
+    private fun getSignText(locale: String, shopRemaining: Int): List<ComponentPackage> {
         Util.ensureThread(false)
         val text = plugin.text()
         val lines = ArrayList<ComponentPackage>(4)
         // 1 行目
-        val statusStringKey = if (inventoryAvailable()) "signs.status-available" else "signs.status-unavailable"
+        val statusStringKey = if (shopRemaining != 0 || (!isBuying && !isSelling)) "signs.status-available" else "signs.status-unavailable"
         lines += ComponentPackage(*fromLegacyText(
             text.of("signs.header", ownerName(false), text.of(statusStringKey).forLocale(locale)).forLocale(locale)
         ))
 
         // 2 行目
-        val shopRemaining: Int
         val tradingStringKey: String
         val noRemainingStringKey: String
         when (shopType) {
             ShopType.BUYING -> {
-                shopRemaining = remainingSpace
                 tradingStringKey = if (isStackingShop) "signs.stack-buying" else "signs.buying"
                 noRemainingStringKey = "signs.out-of-space"
             }
             ShopType.SELLING -> {
-                shopRemaining = remainingStock
                 tradingStringKey = if (isStackingShop) "signs.stack-selling" else "signs.selling"
                 noRemainingStringKey = "signs.out-of-stock"
             }
             else -> {
-                shopRemaining = 0
                 tradingStringKey = "MissingKey for shop type:$shopType"
                 noRemainingStringKey = "MissingKey for shop type:$shopType"
             }
@@ -745,7 +747,15 @@ open class ContainerShop : Shop {
     override fun setSignText() {
         val shopPosition = location.clone()
         OwnerThreads.atLocation(plugin, shopPosition, {
-            if (!deleted && Util.isLoaded(shopPosition)) setSignText(getSignText(MsgUtil.getDefaultGameLanguageCode()))
+            if (deleted || !Util.isLoaded(shopPosition)) return@atLocation
+            val selling = isSelling
+            withTradeCapacity(selling) { capacity ->
+                OwnerThreads.atLocation(plugin, shopPosition, {
+                    if (!deleted && Util.isLoaded(shopPosition) && isSelling == selling) {
+                        setSignText(getSignText(MsgUtil.getDefaultGameLanguageCode(), capacity))
+                    }
+                }, {})
+            }
         }, {})
     }
 
@@ -895,9 +905,7 @@ open class ContainerShop : Shop {
         get() {
             Util.ensureThread(false)
             if (unlimited && !alwaysCountingContainer) return -1
-            val space = Util.countSpace(inventory, this)
-            ShopInventoryCalculateEvent(this, space, -1).callEvent()
-            return space
+            return countTradeCapacity(false, inventory)
         }
 
     /**
@@ -909,10 +917,23 @@ open class ContainerShop : Shop {
         get() {
             Util.ensureThread(false)
             if (unlimited && !alwaysCountingContainer) return -1
-            val stock = Util.countItems(inventory, this)
-            ShopInventoryCalculateEvent(this, -1, stock).callEvent()
-            return stock
+            return countTradeCapacity(true, inventory)
         }
+
+    /** ショップ座標を所有するスレッドから呼ぶ。容量の読み出しは実際のインベントリの所有者に移す。 */
+    internal fun withTradeCapacity(selling: Boolean, accept: (Int) -> Unit) {
+        if (unlimited && !alwaysCountingContainer) {
+            accept(-1)
+        } else {
+            withTradeInventory({ accept(countTradeCapacity(selling, it)) }, { accept(0) })
+        }
+    }
+
+    private fun countTradeCapacity(selling: Boolean, source: Inventory?): Int {
+        val capacity = if (selling) Util.countItems(source, this) else Util.countSpace(source, this)
+        ShopInventoryCalculateEvent(this, if (selling) -1 else capacity, if (selling) capacity else -1).callEvent()
+        return capacity
+    }
 
     /**
      * The shop type. Setting it changes a shop type to Buying or Selling and updates the signs nearby.
@@ -1057,7 +1078,7 @@ open class ContainerShop : Shop {
             val state = location.block.getState(false)
             var inv: Inventory? = null
             val openInvPlugin = plugin.openInvPlugin
-            if (state.type == Material.ENDER_CHEST && openInvPlugin != null) {
+            if (state.type == Material.ENDER_CHEST && (Util.isFolia() || openInvPlugin != null)) {
                 if (Util.isFolia()) {
                     // オンライン本人の公開 EnderChest API は、そのプレイヤーを所有するスレッドでのみ呼ぶ。
                     val online = Bukkit.getPlayer(owner) ?: return null
@@ -1084,10 +1105,28 @@ open class ContainerShop : Shop {
                 }
                 inv = holder.inventory
             }
-            val event = ShopInventoryEvent(this, inv)
-            event.callEvent()
-            return event.inventory
+            return publishInventory(inv)
         }
+
+    /** ブロック側でインベントリの種類を確かめてから、エンダーチェストなら所有者の EntityScheduler へ移す。 */
+    internal fun withTradeInventory(accept: (Inventory) -> Unit, unavailable: () -> Unit) {
+        check(Bukkit.isOwnedByCurrentRegion(location))
+        if (Util.isFolia() && location.block.type == Material.ENDER_CHEST) {
+            val account = owner
+            OwnerThreads.forPlayer(plugin, account, { player ->
+                if (player.isOnline && !deleted && owner == account) accept(publishInventory(player.enderChest))
+                else unavailable()
+            }, unavailable)
+        } else {
+            inventory?.let(accept) ?: unavailable()
+        }
+    }
+
+    private fun publishInventory(source: Inventory): Inventory {
+        val event = ShopInventoryEvent(this, source)
+        event.callEvent()
+        return event.inventory
+    }
 
     private fun removeInvalidContainer() {
         if (createBackup) {

@@ -34,6 +34,7 @@ import java.util.UUID
 class SimpleShopModerator : ShopModerator, Cloneable {
     // Gson で欠けたデータを読んだ場合のみ null になる。保存形式のキー名は owner / staffs のまま
     @SerializedName("owner")
+    @Volatile
     private var ownerId: UUID? = null
 
     @SerializedName("staffs")
