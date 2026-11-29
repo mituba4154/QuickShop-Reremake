@@ -152,18 +152,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     fail(session, "could not take the items from the trader")
                     return
                 }
-                session.planEscrow(EscrowOrigin.PLAYER, reservation.items)
-                checkpoint(session, { returnEscrowAndFail(session, "could not journal the player reservation", "purchase-failed") }) {
-                    onTraderSide(session, { current ->
-                        if (current !== inventory || !reservation.apply(current)) {
-                            returnEscrowAndFail(session, "player inventory changed before reservation", "purchase-failed")
-                        } else {
-                            session.escrowHeld = true
-                            startShopCheck(session)
-                        }
-                    }, { fail(session, "trader went offline before reservation") })
-                }
-                return
+                session.playerReservation = reservation
             }
         }
         startShopCheck(session)
@@ -266,13 +255,30 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     returnEscrowAndFail(session, "the trader cannot fit the reserved items", "purchase-failed")
                 }
             }, { returnEscrowAndFail(session, "the trader is unavailable before payment", "purchase-failed") })
-        } else if (session.snapshot.virtualStock) {
-            settle(session)
         } else {
+            val reservation = requireNotNull(session.playerReservation)
+            if (session.snapshot.virtualStock) {
+                reserveTraderItems(session, reservation)
+                return
+            }
             val unavailable = { returnEscrowAndFail(session, "the shop cannot fit the reserved items", "purchase-failed") }
             onStockInventory(session, { chest ->
-                if (ShopInventoryTransfer.canPut(chest, session.escrow)) settle(session) else unavailable()
+                if (ShopInventoryTransfer.canPut(chest, reservation.items)) reserveTraderItems(session, reservation) else unavailable()
             }, unavailable)
+        }
+    }
+
+    private fun reserveTraderItems(session: TradeSession, reservation: ShopInventoryTransfer.Reservation) {
+        session.planEscrow(EscrowOrigin.PLAYER, reservation.items)
+        checkpoint(session, { returnEscrowAndFail(session, "could not journal the player reservation", "purchase-failed") }) {
+            onTraderSide(session, { inventory ->
+                if (inventory !== session.inventory || !reservation.apply(inventory)) {
+                    returnEscrowAndFail(session, "player inventory changed before reservation", "purchase-failed")
+                } else {
+                    session.escrowHeld = true
+                    settle(session)
+                }
+            }, { returnEscrowAndFail(session, "trader went offline before reservation", "purchase-failed") })
         }
     }
 
@@ -335,6 +341,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             .world(world)
             .currency(session.snapshot.currency)
             .build()
+        transaction.requireTaxPayment = true
         session.transaction = transaction
         val succeeded = transaction.failSafeCommit()
         synchronized(session.lock) {
@@ -346,7 +353,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             session.economyFinished = true
         }
         // 残高不足の通知に使う残高は、同じキューの中で読む
-        val balance = if (!succeeded && transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
+        val balance = if (!succeeded && transaction.insufficientFunds) {
             val account = if (session.kind == TradeKind.PLAYER_BUYS) session.trader else session.snapshot.owner
             session.economy.getBalance(account, world, session.snapshot.currency)
         } else {
@@ -651,7 +658,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         val world = session.location.world ?: return
         val currency = session.snapshot.currency
         val transaction = result.transaction
-        if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
+        if (result.balance != null) {
             val key = if (session.kind == TradeKind.PLAYER_BUYS) "you-cant-afford-to-buy" else "the-owner-cant-afford-to-buy-from-you"
             plugin.text().of(session.trader, key,
                 manager.format(session.total, world, currency).orEmpty(),

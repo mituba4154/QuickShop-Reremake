@@ -38,6 +38,12 @@ internal class VaultAsyncBridge private constructor(
         // OpenEco 1.7.0 は両口座を確保し、残高・上限の確認を終えてから両方を更新する。
         api.getMethod("transfer", String::class.java, UUID::class.java, UUID::class.java, BigDecimal::class.java)
     } else null
+    private val canDepositMethod = nativeTransfer?.let {
+        api.getMethod("canDeposit", String::class.java, UUID::class.java, BigDecimal::class.java)
+    }
+    private val fractionalDigitsMethod = nativeTransfer?.let {
+        registration.service.getMethod("fractionalDigits", String::class.java)
+    }
 
     internal data class Transfer(val succeeded: Boolean, val error: String?)
 
@@ -79,6 +85,18 @@ internal class VaultAsyncBridge private constructor(
             else -> error("Unexpected result of the provider's native transfer: ${result.name}")
         }
     }
+
+    fun canDeposit(pluginName: String, account: UUID, amount: Double): Boolean? {
+        val method = canDepositMethod ?: return null
+        check(!Bukkit.isPrimaryThread()) { "VaultUnlocked futures must be awaited off the tick thread" }
+        val response = requireNotNull(await(method.invoke(provider, pluginName, account, BigDecimal.valueOf(amount)))) {
+            "VaultUnlocked returned no deposit eligibility response"
+        }
+        return transactionSuccess.invoke(response) == true
+    }
+
+    fun fractionalDigits(pluginName: String): Int? =
+        fractionalDigitsMethod?.invoke(registration.provider, pluginName) as Int?
 
     private fun await(value: Any?): Any? {
         val future = requireNotNull(value as? CompletableFuture<*>) { "VaultUnlocked returned no future" }

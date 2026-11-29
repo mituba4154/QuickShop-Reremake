@@ -100,6 +100,11 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     internal fun transfer(from: UUID, to: UUID, amount: Double): VaultAsyncBridge.Transfer? =
         jobBinding()?.asynchronous?.transfer(plugin.name, from, to, amount)
 
+    internal fun canDeposit(account: UUID, amount: Double): Boolean? =
+        jobBinding()?.asynchronous?.canDeposit(plugin.name, account, amount)
+
+    internal fun fractionalDigits(): Int? = jobBinding()?.asynchronous?.fractionalDigits(plugin.name)
+
     @Volatile
     override var lastError: String? = null
         private set

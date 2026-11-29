@@ -28,6 +28,8 @@ import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.JsonUtil
 import org.maxgamer.quickshop.util.Util
 import org.maxgamer.quickshop.util.logging.container.EconomyTransactionLog
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Level
@@ -61,10 +63,17 @@ open class EconomyTransaction(
     val core: EconomyCore
     private val vaultProvider: Economy_Vault.ProviderBinding?
     private var nativeTransferCompleted = false
+    internal var requireTaxPayment = false
+    internal var insufficientFunds = false
+        private set
 
     val actualAmount: Double
 
     val tax: Double
+
+    private var debit = amount
+    private var credit = 0.0
+    private var taxPayment = 0.0
 
     val taxer: Trader? = taxAccount
 
@@ -103,7 +112,9 @@ open class EconomyTransaction(
         private set
 
     internal val hasUnreconciledFailure: Boolean
-        get() = outcomeUnknown || (steps == TransactionSteps.DEPOSIT && from != null && !withdrawalRefunded)
+        get() = outcomeUnknown || (steps == TransactionSteps.DEPOSIT && from != null && !withdrawalRefunded) ||
+            (requireTaxPayment && steps == TransactionSteps.TAX &&
+                ((from != null && !withdrawalRefunded) || (depositNeedsReclaim() && !depositReclaimed)))
 
     init {
         require(amount.isFinite() && amount >= 0) { "Transaction amount must be finite and non-negative" }
@@ -117,6 +128,8 @@ open class EconomyTransaction(
             amount
         }
         tax = CalculateUtil.subtract(amount, actualAmount) //Calc total tax
+        credit = actualAmount
+        taxPayment = tax
         if (from == null && to == null) {
             lastError = "From and To cannot be null in same time."
             throw IllegalArgumentException("From and To cannot be null in same time.")
@@ -150,7 +163,7 @@ open class EconomyTransaction(
         Util.debugLog("Transaction begin: FailSafe Commit --> $from => $to; Amount: $amount, EconomyCore: ${core.name}")
         val result = commit()
         if (!result && !outcomeUnknown) {
-            rollback(true)
+            rollback(steps != TransactionSteps.TAX)
         }
         return result
     }
@@ -208,36 +221,44 @@ open class EconomyTransaction(
         var taxFailed = false
         try {
             checkVaultProvider()
+            if (requireTaxPayment) roundPayments()
+            if (debit == 0.0) {
+                lastError = "Transaction amount is below the economy provider's minimum unit"
+                return CommitOutcome.FAILED
+            }
             if (from != null && !allowLoan) {
                 val balance = core.getBalance(from, world, currency)
-                if (!balance.isFinite() || balance < amount) {
+                if (!balance.isFinite() || balance < debit) {
+                    insufficientFunds = true
                     lastError = "Source account has insufficient or invalid balance"
                     return CommitOutcome.FAILED
                 }
             }
+            if (requireTaxPayment && !checkDestinations()) return CommitOutcome.FAILED
             steps = TransactionSteps.WITHDRAW
-            if (core is Economy_Vault && from != null && to != null && from != to && !allowLoan && tax == 0.0) {
-                val transfer = core.transfer(from, to, amount)
+            if (core is Economy_Vault && from != null && to != null && from != to && !allowLoan && taxPayment == 0.0) {
+                val transfer = core.transfer(from, to, debit)
                 if (transfer != null) {
                     nativeTransferCompleted = transfer.succeeded
                     lastError = transfer.error
                     return if (transfer.succeeded) CommitOutcome.SUCCESS else CommitOutcome.FAILED
                 }
             }
-            if (from != null && !core.withdraw(from, amount, world, currency)) {
-                lastError = "Failed to withdraw $amount from player $from account. LastError: ${core.lastError}"
+            if (from != null && !core.withdraw(from, debit, world, currency)) {
+                lastError = "Failed to withdraw $debit from player $from account. LastError: ${core.lastError}"
                 return CommitOutcome.FAILED
             }
             steps = TransactionSteps.DEPOSIT
-            if (to != null && actualAmount > 0.0 && !core.deposit(to, actualAmount, world, currency)) {
-                lastError = "Failed to deposit $actualAmount to player $to account. LastError: ${core.lastError}"
+            if (to != null && credit > 0.0 && !core.deposit(to, credit, world, currency)) {
+                lastError = "Failed to deposit $credit to player $to account. LastError: ${core.lastError}"
                 return CommitOutcome.FAILED
             }
             steps = TransactionSteps.TAX
-            if (tax > 0 && taxer != null) {
-                taxDeposited = core.deposit(taxer, tax, world, currency)
+            if (taxPayment > 0 && taxer != null) {
+                taxDeposited = core.deposit(taxer, taxPayment, world, currency)
                 if (!taxDeposited) {
-                    lastError = "Failed to deposit tax account: $tax. LastError: ${core.lastError}"
+                    lastError = "Failed to deposit tax account: $taxPayment. LastError: ${core.lastError}"
+                    if (requireTaxPayment) return CommitOutcome.FAILED
                     taxFailed = true
                 }
             }
@@ -255,6 +276,33 @@ open class EconomyTransaction(
         return if (taxFailed) CommitOutcome.TAX_FAILED else CommitOutcome.SUCCESS
     }
 
+    private fun roundPayments() {
+        val digits = (core as? Economy_Vault)?.fractionalDigits() ?: return
+        // 各口座で独立に丸めると支払総額と入金の合計が一致しない。税を丸めて差額を受取額にする。
+        val gross = BigDecimal.valueOf(amount).setScale(digits, RoundingMode.HALF_UP)
+        val levy = BigDecimal.valueOf(tax).setScale(digits, RoundingMode.HALF_UP).min(gross)
+        debit = gross.toDouble()
+        credit = gross.subtract(levy).toDouble()
+        taxPayment = levy.toDouble()
+    }
+
+    private fun checkDestinations(): Boolean {
+        val vault = core as? Economy_Vault ?: return true
+        val taxAccount = taxer?.uniqueId
+        val checks = mutableMapOf<UUID, Double>()
+        if (to != null && to != from && credit > 0.0) checks[to] = credit
+        if (taxAccount != null && taxAccount != from && taxPayment > 0.0) {
+            checks[taxAccount] = (checks[taxAccount] ?: 0.0) + taxPayment
+        }
+        for ((account, value) in checks) {
+            if (vault.canDeposit(account, value) == false) {
+                lastError = "Destination account cannot receive $value: $account"
+                return false
+            }
+        }
+        return true
+    }
+
     /**
      * Rolling back the transaction
      *
@@ -264,7 +312,7 @@ open class EconomyTransaction(
     @Synchronized
     open fun rollback(continueWhenFailed: Boolean): MutableList<RollbackSteps> {
         val rollbackSteps = ArrayList<RollbackSteps>(3)
-        if (amount == 0.0 || outcomeUnknown || steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
+        if (debit == 0.0 || outcomeUnknown || steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps
         }
         rollbackLocked(continueWhenFailed, rollbackSteps)
@@ -286,12 +334,12 @@ open class EconomyTransaction(
     }
 
     private fun depositNeedsReclaim(): Boolean =
-        (steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && actualAmount > 0.0
+        (steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && credit > 0.0
 
     private fun rollbackLocked(continueWhenFailed: Boolean, rollbackSteps: MutableList<RollbackSteps>) {
         if (nativeTransferCompleted) {
             if (!withdrawalRefunded && compensate("reverse native transfer") {
-                    requireNotNull((core as Economy_Vault).transfer(requireNotNull(to), requireNotNull(from), amount)).succeeded
+                    requireNotNull((core as Economy_Vault).transfer(requireNotNull(to), requireNotNull(from), debit)).succeeded
                 }) {
                 withdrawalRefunded = true
                 depositReclaimed = true
@@ -301,21 +349,21 @@ open class EconomyTransaction(
         }
         val taxAccount = taxer
         if (taxDeposited && !taxReclaimed && taxAccount != null) {
-            taxReclaimed = compensate("reclaim tax") { core.withdraw(taxAccount, tax, world, currency) }
+            taxReclaimed = compensate("reclaim tax") { core.withdraw(taxAccount, taxPayment, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_TAX)
             if (outcomeUnknown || (!taxReclaimed && !continueWhenFailed)) {
                 return
             }
         }
         if (depositNeedsReclaim() && to != null && !depositReclaimed) {
-            depositReclaimed = compensate("reclaim deposit") { core.withdraw(to, actualAmount, world, currency) }
+            depositReclaimed = compensate("reclaim deposit") { core.withdraw(to, credit, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_DEPOSIT)
             if (outcomeUnknown || (!depositReclaimed && !continueWhenFailed)) {
                 return
             }
         }
         if (from != null && !withdrawalRefunded) {
-            withdrawalRefunded = compensate("refund withdrawal") { core.deposit(from, amount, world, currency) }
+            withdrawalRefunded = compensate("refund withdrawal") { core.deposit(from, debit, world, currency) }
             rollbackSteps.add(RollbackSteps.ROLLBACK_WITHDRAW)
             if (outcomeUnknown || (!withdrawalRefunded && !continueWhenFailed)) {
                 return
@@ -354,7 +402,7 @@ open class EconomyTransaction(
         if (steps != TransactionSteps.DONE) {
             return false
         }
-        if (amount == 0.0) return true
+        if (debit == 0.0) return true
         // 受け取り側（税・入金先）から取り戻せなかったら、支払った側へは返さずに止める。
         // 続けて返金すると、受け取り側が既に使った分だけ通貨が増える（取り消しの失敗を通貨の複製にしない）。
         // 止めた時点の状態は withdrawalRefunded などで分かり、呼び出し側は支払った側に品物を渡す。

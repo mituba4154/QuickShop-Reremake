@@ -29,6 +29,7 @@ import org.maxgamer.quickshop.api.economy.EconomyTransaction
 import org.maxgamer.quickshop.api.shop.Info
 import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.api.shop.ShopType
+import org.maxgamer.quickshop.shop.ShopInventoryTransfer
 import org.maxgamer.quickshop.util.Util
 import java.util.UUID
 
@@ -127,7 +128,7 @@ class ShopSnapshot(shop: Shop) {
     fun matches(shop: Shop): Boolean =
         owner == shop.owner && type == shop.shopType && price == shop.price && currency == shop.currency &&
             unlimited == shop.isUnlimited && counting == shop.isAlwaysCountingContainer &&
-            item.amount == shop.item.amount && shop.matches(item)
+            item == shop.item
 }
 
 /**
@@ -235,6 +236,8 @@ class TradeSession(
     /** Shop が ContainerShop 以外（アドオン独自）の場合は預かりを使わず、ショップ段で従来の移動を行う */
     @Volatile
     var legacyTransfer = false
+
+    internal var playerReservation: ShopInventoryTransfer.Reservation? = null
 
     fun planEscrow(origin: EscrowOrigin, items: List<ItemStack>) {
         val stacks = items.map { it.clone() }

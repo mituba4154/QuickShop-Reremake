@@ -69,6 +69,7 @@ import org.maxgamer.quickshop.util.economyformatter.EconomyFormatter
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.util.reload.Reloadable
+import java.math.BigDecimal
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -1002,8 +1003,10 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
 
     internal fun affordableTradeAmount(price: Double, balance: Double): Int = when {
         !price.isFinite() || price < 0.0 || balance.isNaN() -> 0
-        price == 0.0 -> Int.MAX_VALUE
-        else -> floor(balance / price).toInt().coerceAtLeast(0)
+        price == 0.0 || balance == Double.POSITIVE_INFINITY -> Int.MAX_VALUE
+        balance <= 0.0 -> 0
+        else -> BigDecimal.valueOf(balance).divideToIntegralValue(BigDecimal.valueOf(price))
+            .min(BigDecimal.valueOf(Int.MAX_VALUE.toLong())).toInt()
     }
 
     internal fun withTradeCapacity(shop: Shop, selling: Boolean, accept: (Int) -> Unit) {
