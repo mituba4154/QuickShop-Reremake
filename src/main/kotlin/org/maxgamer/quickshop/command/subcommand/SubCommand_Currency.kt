@@ -47,7 +47,7 @@ class SubCommand_Currency(private val plugin: QuickShop) : CommandHandler<Player
             val world = requireNotNull(shop.location.world)
             val location = shop.location
             val currency = cmdArg[0]
-            plugin.economyDispatcher.submit("currency lookup") { economy.hasCurrency(world, currency) }
+            plugin.economyDispatcher.submit(economy, "currency lookup") { economy.hasCurrency(world, currency) }
                 .whenComplete { exists, _ ->
                     if (exists != true) {
                         plugin.sendText(sender, "currency-not-exists")

@@ -82,7 +82,7 @@ class SubCommand_Price(private val plugin: QuickShop) : CommandHandler<Player> {
         val location = shop.location
         val currency = shop.currency
         val allowLoan = plugin.config.getBoolean("shop.allow-economy-loan", false)
-        plugin.economyDispatcher.submit("price change fee at $location") {
+        plugin.economyDispatcher.submit(economy, "price change fee at $location") {
             val transaction = EconomyTransaction.builder()
                 .allowLoan(allowLoan)
                 .core(economy)

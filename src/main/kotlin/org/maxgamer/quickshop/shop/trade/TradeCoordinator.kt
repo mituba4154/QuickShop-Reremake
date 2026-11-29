@@ -243,7 +243,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     returnEscrowAndFail(session, "shop changed before payment: $problem", problem)
                     return@onShop
                 }
-                val future = plugin.economyDispatcher.submit("trade ${session.id}") { commitOnQueue(session) }
+                val future = plugin.economyDispatcher.submit(session.economy, "trade ${session.id}") { commitOnQueue(session) }
                 if (!future.isDone) watchTimeout(session, future)
                 future.whenComplete { result, failure ->
                     guarded(session) { onSettled(session, result, unwrap(failure)) }
@@ -484,7 +484,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             session.note = reason
         }
         checkpoint(session, { recoveryRequired(session, "could not journal compensation intent") }) {
-            val future = plugin.economyDispatcher.submit("compensate trade ${session.id}") {
+            val future = plugin.economyDispatcher.submit(session.economy, "compensate trade ${session.id}") {
                 session.compensationStarted = true
                 val reversed = transaction.compensateCompletedTransaction()
                 synchronized(session.lock) {

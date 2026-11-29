@@ -34,6 +34,7 @@ import org.bukkit.event.block.SignChangeEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.maxgamer.quickshop.Cache
 import org.maxgamer.quickshop.QuickShop
+import org.maxgamer.quickshop.command.runOnShopThread
 import org.maxgamer.quickshop.api.shop.ShopAction
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PermissionChecker
@@ -103,9 +104,12 @@ class BlockListener(plugin: QuickShop, cache: Cache?) : AbstractProtectionListen
                         return
                     }
                     plugin.text().of(p, "break-shop-use-supertool").send()
-                    plugin.logEvent(ShopRemoveLog(p.uniqueId, "BlockBreak(player)", shop.saveToInfoStorage()))
-                    shop.onUnload()
-                    shop.delete()
+                    val playerId = p.uniqueId
+                    plugin.runOnShopThread(shop) {
+                        plugin.logEvent(ShopRemoveLog(playerId, "BlockBreak(player)", shop.saveToInfoStorage()))
+                        shop.onUnload()
+                        shop.delete()
+                    }
                     return
                 }
                 e.isCancelled = true

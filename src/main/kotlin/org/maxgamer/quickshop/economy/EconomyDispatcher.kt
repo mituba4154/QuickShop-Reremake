@@ -22,6 +22,7 @@ package org.maxgamer.quickshop.economy
 import org.bukkit.Bukkit
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import org.bukkit.plugin.Plugin
+import org.maxgamer.quickshop.api.economy.EconomyCore
 import org.maxgamer.quickshop.util.Util
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
@@ -68,8 +69,24 @@ class EconomyDispatcher(private val plugin: Plugin) {
     /**
      * [task] をキューに積む。停止後・プラグイン無効化後は実行せず、[CancellationException] で完了する。
      */
-    fun <T> submit(description: String, task: Supplier<T>): CompletableFuture<T> {
-        val job = Job(description, task)
+    fun <T> submit(description: String, task: Supplier<T>): CompletableFuture<T> =
+        enqueue(description, false, task)
+
+    internal fun <T> submit(core: EconomyCore, description: String, task: () -> T): CompletableFuture<T> {
+        if (core !is Economy_Vault) {
+            return if (Util.isFolia()) unsafeProvider(description) else submit(description, task)
+        }
+        val provider = core.currentBinding()
+            ?: return CompletableFuture.failedFuture(RejectedExecutionException("The Vault economy is unavailable: $description"))
+        if (provider.asynchronous == null && Util.isFolia()) return unsafeProvider(description)
+        return enqueue(description, provider.asynchronous != null) { core.withBinding(provider, task) }
+    }
+
+    private fun <T> unsafeProvider(description: String): CompletableFuture<T> =
+        CompletableFuture.failedFuture(RejectedExecutionException("The economy provider has no supported Folia execution contract: $description"))
+
+    private fun <T> enqueue(description: String, asynchronous: Boolean, task: Supplier<T>): CompletableFuture<T> {
+        val job = Job(description, asynchronous, task)
         if (stopped || !plugin.isEnabled) {
             job.future.completeExceptionally(CancellationException("The QuickShop economy queue is stopped: $description"))
             return job.future
@@ -84,9 +101,9 @@ class EconomyDispatcher(private val plugin: Plugin) {
             job.future.completeExceptionally(CancellationException("The QuickShop economy queue is unavailable: $description"))
             return job.future
         }
-        if (!Util.isFolia() && Bukkit.isPrimaryThread()) {
+        if (!asynchronous && !Util.isFolia() && Bukkit.isPrimaryThread()) {
             // Paper のメインスレッド = キューの実行スレッド。待たせずにその場で処理する
-            drain(Long.MAX_VALUE)
+            drain(false, TICK_BUDGET_NANOS)
         } else {
             scheduleDrain()
         }
@@ -135,12 +152,20 @@ class EconomyDispatcher(private val plugin: Plugin) {
     }
 
     private fun scheduleDrain() {
-        if (!drainScheduled.compareAndSet(false, true)) return
+        if (stopped || draining.get() || !drainScheduled.compareAndSet(false, true)) return
+        val head = queue.peek()
+        if (head == null) {
+            drainScheduled.set(false)
+            if (queue.isNotEmpty()) scheduleDrain()
+            return
+        }
         try {
-            Bukkit.getGlobalRegionScheduler().run(plugin) {
+            val dispatch = Runnable {
                 drainScheduled.set(false)
-                drain(TICK_BUDGET_NANOS)
+                drain(head.asynchronous, TICK_BUDGET_NANOS)
             }
+            if (head.asynchronous) Bukkit.getAsyncScheduler().runNow(plugin) { dispatch.run() }
+            else Bukkit.getGlobalRegionScheduler().run(plugin) { dispatch.run() }
         } catch (failure: RuntimeException) {
             // プラグイン無効化中などでスケジュールできない。積まれたジョブは実行しない
             drainScheduled.set(false)
@@ -153,12 +178,15 @@ class EconomyDispatcher(private val plugin: Plugin) {
      * キューを処理する。同時に処理するのは一か所だけで、処理中に積まれたジョブも同じループで拾う。
      * 一回のティックで [budgetNanos] を超えたら残りは次のティックへ回す（グローバルリージョンの他の処理を止めすぎない）。
      */
-    private fun drain(budgetNanos: Long) {
+    private fun drain(asynchronous: Boolean, budgetNanos: Long) {
         if (!draining.compareAndSet(false, true)) return
         val start = System.nanoTime()
         try {
             while (!stopped) {
-                val job = queue.poll() ?: break
+                val job = queue.peek() ?: break
+                if (job.asynchronous != asynchronous) break
+                // 監視または停止が先頭を取り消した場合、次のジョブの実行契約を確認し直す。
+                if (!queue.remove(job)) continue
                 queueSlots.release()
                 if (stopped) {
                     job.future.completeExceptionally(CancellationException("QuickShop is shutting down: ${job.description}"))
@@ -182,7 +210,7 @@ class EconomyDispatcher(private val plugin: Plugin) {
         if (!stopped && queue.isNotEmpty()) scheduleDrain()
     }
 
-    private inner class Job<T>(val description: String, private val task: Supplier<T>) {
+    private inner class Job<T>(val description: String, val asynchronous: Boolean, private val task: Supplier<T>) {
         val future = CompletableFuture<T>()
         val stalled = AtomicBoolean()
         var startedAt = 0L

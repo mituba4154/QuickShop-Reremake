@@ -73,6 +73,6 @@ abstract class AbstractProtectionListener(plugin: QuickShop, val cache: Cache?) 
      */
     protected fun getShopAttachedToSign(location: Location): Shop? {
         val attached = Util.getAttached(location.block) ?: return null
-        return getShopPlayer(attached.location, false)
+        return plugin.shopManager.getShop(attached.location, true)
     }
 }

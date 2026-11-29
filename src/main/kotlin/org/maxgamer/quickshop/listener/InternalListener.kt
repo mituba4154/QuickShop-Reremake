@@ -144,7 +144,7 @@ class InternalListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         val owner = shop.owner
         val currency = shop.currency
         // 残高照会は経済キューで行う。取引の決済より先に積まれるので、取引前の残高はキューの順序どおり決済前に読まれる
-        plugin.economyDispatcher.submit("balance log") {
+        plugin.economyDispatcher.submit(economy, "balance log") {
             plugin.logEvent(PlayerEconomyPreCheckLog(beforeTrading, purchaser, economy.getBalance(purchaser, world, currency)))
             plugin.logEvent(PlayerEconomyPreCheckLog(beforeTrading, owner, economy.getBalance(owner, world, currency)))
         }

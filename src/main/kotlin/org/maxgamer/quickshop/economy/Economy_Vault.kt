@@ -26,6 +26,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.server.ServiceRegisterEvent
 import org.bukkit.event.server.ServiceUnregisterEvent
+import org.bukkit.plugin.RegisteredServiceProvider
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.economy.AbstractEconomy
 import org.maxgamer.quickshop.util.PlayerFinder
@@ -44,6 +45,52 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     @Volatile
     var vault: Economy? = null
+
+    @Volatile
+    private var binding: ProviderBinding? = null
+    private val economyJob = ThreadLocal<ProviderBinding>()
+
+    internal class ProviderBinding(
+        val registration: RegisteredServiceProvider<Economy>,
+        val asynchronous: VaultAsyncBridge?
+    )
+
+    internal fun currentBinding(): ProviderBinding? = binding?.takeIf { it.registration.provider === vault }
+
+    internal fun <T> withBinding(expected: ProviderBinding, action: () -> T): T {
+        requireBinding(expected)
+        val previous = economyJob.get()
+        economyJob.set(expected)
+        return try {
+            action()
+        } finally {
+            if (previous == null) economyJob.remove() else economyJob.set(previous)
+        }
+    }
+
+    internal fun requireBinding(expected: ProviderBinding) {
+        check(currentBinding() === expected && expected.registration.plugin.isEnabled &&
+            plugin.server.servicesManager.getRegistration(Economy::class.java)?.provider === expected.registration.provider &&
+            (expected.asynchronous?.isCurrent(plugin.server.servicesManager) != false)) {
+            "The selected economy provider changed"
+        }
+    }
+
+    internal fun requireTransactionThread(expected: ProviderBinding) {
+        requireBinding(expected)
+        val usingAsync = economyJob.get() === expected && expected.asynchronous != null
+        check(usingAsync || (!Util.isFolia() && plugin.server.isPrimaryThread)) {
+            "Use EconomyTransaction's asynchronous API with a supported economy provider"
+        }
+    }
+
+    internal fun ensureAccount(player: OfflinePlayer, configuredName: String): Boolean {
+        val selected = requireNotNull(jobBinding())
+        return selected.asynchronous?.ensureAccount(player.uniqueId, player.name ?: configuredName)
+            ?: selected.registration.provider.let { it.hasAccount(player) || it.createPlayerAccount(player) }
+    }
+
+    private fun jobBinding(): ProviderBinding? = economyJob.get()?.also(::requireBinding)
 
     @Volatile
     override var lastError: String? = null
@@ -68,10 +115,18 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         } catch (e: Exception) {
             return false
         }
-        if (economyProvider != null) {
-            vault = economyProvider.provider
+        val previous = binding
+        val async = economyProvider?.let { VaultAsyncBridge.select(plugin.server.servicesManager, it, plugin.logger) }
+        vault = economyProvider?.provider
+        binding = if (economyProvider == null) null
+            else if (previous?.registration === economyProvider && previous.asynchronous == null && async == null) previous
+            else ProviderBinding(economyProvider, async)
+        val provider = vault
+        if (!listenerRegistered) {
+            plugin.server.pluginManager.registerEvents(this, plugin)
+            listenerRegistered = true
         }
-        val provider = vault ?: return false
+        if (provider == null) return false
         if (provider.name.isNullOrEmpty()) {
             plugin.logger.warning(
                 "Current economy plugin not correct process all request, this usually cause by irregular code, you should report this issue to your economy plugin author or use other economy plugin."
@@ -83,18 +138,13 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         } else {
             plugin.logger.info("Using economy system: ${provider.name}")
         }
-        // サービスの登録・解除のたびに呼ばれるので、リスナーの重複登録を避ける。
-        if (!listenerRegistered) {
-            plugin.server.pluginManager.registerEvents(this, plugin)
-            listenerRegistered = true
-            Util.debugLog("Economy service listener was registered.")
-        }
+        if (async != null) plugin.logger.info("Using the provider's VaultUnlocked asynchronous economy API.")
         return true
     }
 
     @EventHandler
     fun onServiceRegister(event: ServiceRegisterEvent) {
-        if (event.provider.provider !is Economy) {
+        if (event.provider.provider !is Economy && event.provider.service.name != "net.milkbowl.vault2.economy.Economy") {
             return
         }
         setupEconomy()
@@ -102,13 +152,15 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     @EventHandler
     fun onServiceUnregister(event: ServiceUnregisterEvent) {
-        if (event.provider.provider !is Economy) {
+        if (event.provider.provider !is Economy && event.provider.service.name != "net.milkbowl.vault2.economy.Economy") {
             return
         }
         setupEconomy()
     }
 
     override fun deposit(name: UUID, amount: Double, world: World, currency: String?): Boolean {
+        if (!amount.isFinite() || amount < 0) return false
+        jobBinding()?.asynchronous?.let { return it.changeBalance(plugin.name, name, amount, true) }
         if (!isValid) {
             return false
         }
@@ -116,6 +168,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     }
 
     override fun deposit(trader: OfflinePlayer, amount: Double, world: World, currency: String?): Boolean {
+        if (!amount.isFinite() || amount < 0) return false
+        jobBinding()?.asynchronous?.let { return it.changeBalance(plugin.name, trader.uniqueId, amount, true) }
         if (!isValid) {
             return false
         }
@@ -124,7 +178,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     private fun depositLocked(trader: OfflinePlayer, amount: Double): Boolean {
         try {
-            val response = requireNotNull(vault).depositPlayer(trader, amount)
+            val provider = jobBinding()?.registration?.provider ?: requireNotNull(vault)
+            val response = provider.depositPlayer(trader, amount)
             if (response.transactionSuccess()) {
                 return true
             }
@@ -140,6 +195,7 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         if (!isValid) {
             return "Error"
         }
+        if (Util.isFolia()) return formatInternal(balance)
         return try {
             // Stupid Ecosystem
             requireNotNull(vault).format(balance) ?: formatInternal(balance)
@@ -156,6 +212,7 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     }
 
     override fun getBalance(name: UUID, world: World, currency: String?): Double {
+        jobBinding()?.asynchronous?.let { return it.balance(plugin.name, name) }
         if (!isValid) {
             return 0.0
         }
@@ -163,6 +220,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     }
 
     override fun getBalance(player: OfflinePlayer, world: World, currency: String?): Double {
+        val expected = jobBinding()
+        expected?.asynchronous?.let { return it.balance(plugin.name, player.uniqueId) }
         if (!isValid) {
             return 0.0
         }
@@ -170,14 +229,21 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
             return 0.0
         }
         return try {
-            requireNotNull(vault).getBalance(player)
+            (expected?.registration?.provider ?: requireNotNull(vault)).getBalance(player)
         } catch (t: Exception) {
+            if (expected != null) throw IllegalStateException("Vault balance lookup failed", t)
             plugin.logger.log(Level.WARNING, ERROR_MESSAGE.format(providerName), t)
             0.0
         }
     }
 
     override fun withdraw(name: UUID, amount: Double, world: World, currency: String?): Boolean {
+        if (!amount.isFinite() || amount < 0) return false
+        jobBinding()?.asynchronous?.let { bridge ->
+            if (!allowLoan && bridge.balance(plugin.name, name) < amount) return false
+            jobBinding()
+            return bridge.changeBalance(plugin.name, name, amount, false)
+        }
         if (!isValid) {
             return false
         }
@@ -185,6 +251,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     }
 
     override fun withdraw(trader: OfflinePlayer, amount: Double, world: World, currency: String?): Boolean {
+        if (!amount.isFinite() || amount < 0) return false
+        if (jobBinding()?.asynchronous != null) return withdraw(trader.uniqueId, amount, world, currency)
         if (!isValid) {
             return false
         }
@@ -197,7 +265,8 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
             if (!allowLoan && getBalance(trader, world, currency) < amount) {
                 return false
             }
-            val response = requireNotNull(vault).withdrawPlayer(trader, amount)
+            val provider = jobBinding()?.registration?.provider ?: requireNotNull(vault)
+            val response = provider.withdrawPlayer(trader, amount)
             if (response.transactionSuccess()) {
                 return true
             }

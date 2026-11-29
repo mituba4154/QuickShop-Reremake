@@ -23,6 +23,7 @@ import com.google.gson.JsonObject
 import com.lishid.openinv.IOpenInv
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.md_5.bungee.chat.ComponentSerializer
+import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -67,6 +68,7 @@ import org.maxgamer.quickshop.api.shop.ShopModerator
 import org.maxgamer.quickshop.api.shop.ShopType
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat
 import org.maxgamer.quickshop.chat.platform.minedown.BungeeQuickChat.Companion.fromLegacyText
+import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PlayerFinder
 import org.maxgamer.quickshop.util.Util
@@ -402,7 +404,12 @@ open class ContainerShop : Shop {
             deleted = true
             if (loaded) onUnload()
             if (!memoryOnly) {
-                for (sign in signs) sign.block.type = Material.AIR
+                visitSignPositions { position, shopPosition ->
+                    val registered = plugin.shopManager.getShop(shopPosition, true)
+                    if (registered == null || registered === this) {
+                        readShopSign(position)?.block?.type = Material.AIR
+                    }
+                }
             }
             plugin.shopManager.removeShop(this)
             if (!memoryOnly) {
@@ -456,7 +463,7 @@ open class ContainerShop : Shop {
                 return@whenComplete
             }
             val started = AtomicBoolean()
-            plugin.economyDispatcher.submit("deletion refund $id") {
+            plugin.economyDispatcher.submit(economy, "deletion refund $id") {
                 check(plugin.economy === economy) { "Economy changed before refund $id" }
                 started.set(true)
                 refundOnEconomyQueue(economy, fundingAccount, owner, cost, world, currency, position)
@@ -500,7 +507,9 @@ open class ContainerShop : Shop {
 
     override fun isAttached(b: Block): Boolean {
         Util.ensureThread(false)
-        return location.block == Util.getAttached(b)
+        val attached = Util.getAttached(b) ?: return false
+        return attached.world == location.world && attached.x == location.blockX &&
+            attached.y == location.blockY && attached.z == location.blockZ
     }
 
     /**
@@ -713,19 +722,19 @@ open class ContainerShop : Shop {
      * @param lines The array of lines to change. Index is line number.
      */
     override fun setSignText(lines: List<ComponentPackage>) {
-        Util.ensureThread(false)
         val serializer = GsonComponentSerializer.gson()
+        val rendered = lines.take(4).map { serializer.deserialize(ComponentSerializer.toString(*it.components)) }
         val dyeColor = Util.getDyeColor()
         val glowing = plugin.config.getBoolean("shop.sign-glowing")
-        for (sign in signs) {
+        visitSignPositions { position, shopPosition ->
+            if (deleted || plugin.shopManager.getShop(shopPosition, true) !== this) return@visitSignPositions
+            val sign = readShopSign(position) ?: return@visitSignPositions
+            claimShopSign(sign)
             val front = sign.getSide(Side.FRONT)
-            for (i in 0 until minOf(lines.size, 4)) {
-                front.line(i, serializer.deserialize(ComponentSerializer.toString(*lines[i].components)))
-            }
+            rendered.forEachIndexed(front::line)
             if (dyeColor != null) front.color = dyeColor
             front.isGlowingText = glowing
-            sign.update(true)
-            plugin.server.pluginManager.callEvent(ShopSignUpdateEvent(this, sign))
+            if (sign.update(false)) plugin.server.pluginManager.callEvent(ShopSignUpdateEvent(this, sign))
         }
     }
 
@@ -733,9 +742,10 @@ open class ContainerShop : Shop {
      * Updates signs attached to the shop
      */
     override fun setSignText() {
-        Util.ensureThread(false)
-        if (!Util.isLoaded(location)) return
-        setSignText(getSignText(MsgUtil.getDefaultGameLanguageCode()))
+        val shopPosition = location.clone()
+        OwnerThreads.atLocation(plugin, shopPosition, {
+            if (!deleted && Util.isLoaded(shopPosition)) setSignText(getSignText(MsgUtil.getDefaultGameLanguageCode()))
+        }, {})
     }
 
     /**
@@ -929,18 +939,32 @@ open class ContainerShop : Shop {
     override val signs: List<Sign>
         get() {
             Util.ensureThread(false)
-            if (location.world == null) return emptyList()
-            val block = location.block
-            val signs = ArrayList<Sign>(4)
-            for (face in SIGN_FACES) {
-                val sign = block.getRelative(face).getState(false) as? Sign ?: continue
-                if (isShopSign(sign)) {
-                    claimShopSign(sign)
-                    signs += sign
-                }
+            if (!location.isWorldLoaded) return emptyList()
+            return signPositions(location).mapNotNull { position ->
+                if (!Bukkit.isOwnedByCurrentRegion(position)) return@mapNotNull null
+                readShopSign(position)?.also(::claimShopSign)
             }
-            return signs
         }
+
+    private fun signPositions(shopPosition: Location): List<Location> = SIGN_FACES.map { face ->
+        shopPosition.clone().add(face.modX.toDouble(), 0.0, face.modZ.toDouble())
+    }
+
+    private fun visitSignPositions(action: (Location, Location) -> Unit) {
+        val shopPosition = location.clone()
+        if (!shopPosition.isWorldLoaded) return
+        for (position in signPositions(shopPosition)) {
+            OwnerThreads.atLocation(plugin, position, { action(position, shopPosition) }, {})
+        }
+    }
+
+    private fun readShopSign(position: Location): Sign? {
+        if (!Util.isLoaded(position)) return null
+        val block = position.block
+        if (!isAttached(block)) return null
+        val sign = block.getState(false) as? Sign ?: return null
+        return sign.takeIf(::isShopSign)
+    }
 
     private fun saveToShopSignStorage(): ShopSignStorage =
         ShopSignStorage(location.world.name, location.blockX, location.blockY, location.blockZ)
@@ -1033,20 +1057,23 @@ open class ContainerShop : Shop {
             var inv: Inventory? = null
             val openInvPlugin = plugin.openInvPlugin
             if (state.type == Material.ENDER_CHEST && openInvPlugin != null) {
-                // Folia では所有者（別リージョンのプレイヤーやオフラインの読み込み）に触れられないため使わない。
-                // ショップは削除せず、在庫が取れないものとして扱う（QuickShop#load3rdParty の警告を参照）
-                if (Util.isFolia()) return null
-                try {
-                    val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
-                    val openInv = openInvPlugin as IOpenInv
-                    val player = openInv.loadPlayer(offlinePlayer)
-                    if (player != null) {
-                        inv = openInv.getSpecialEnderChest(player, offlinePlayer.isOnline).bukkitInventory
+                if (Util.isFolia()) {
+                    // オンライン本人の公開 EnderChest API は、そのプレイヤーを所有するスレッドでのみ呼ぶ。
+                    val online = Bukkit.getPlayer(owner) ?: return null
+                    if (!Bukkit.isOwnedByCurrentRegion(online) || !online.isOnline) return null
+                    inv = online.enderChest
+                } else {
+                    try {
+                        val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
+                        val openInv = openInvPlugin as IOpenInv
+                        val player = openInv.loadPlayer(offlinePlayer)
+                        if (player != null) inv = openInv.getSpecialEnderChest(player, offlinePlayer.isOnline).bukkitInventory
+                    } catch (exception: Exception) {
+                        Util.debugLog(exception.message.orEmpty())
+                        return null
                     }
-                } catch (exception: Exception) {
-                    Util.debugLog(exception.message.orEmpty())
-                    return null
                 }
+                if (inv == null) return null
             }
             if (inv == null) {
                 val holder = state as? InventoryHolder

@@ -71,7 +71,7 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
             chargeOnShop(shop, location, economy, owner, cost, allowLoan)
             return
         }
-        plugin.economyDispatcher.submit("ongoing fee balance check at $location") { economy.getBalance(owner, world, currency) }
+        plugin.economyDispatcher.submit(economy, "ongoing fee balance check at $location") { economy.getBalance(owner, world, currency) }
             .whenComplete { balance, failure ->
                 if (failure != null || balance == null) {
                     warnings.sendWarn("Could not check the balance for the ongoing shop fee: $failure")
@@ -103,7 +103,7 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
         // ShopTaxAccountGettingEvent を発火することがあるので、ショップのスレッドで解決する
         val taxAccount = shop.taxAccount?.let { Trader.adapt(PlayerFinder.findOfflinePlayerByUUID(it)) }
             ?: (plugin.shopManager as SimpleShopManager).cacheTaxAccount
-        plugin.economyDispatcher.submit("ongoing fee at $location") {
+        plugin.economyDispatcher.submit(economy, "ongoing fee at $location") {
             val transaction = EconomyTransaction.builder()
                 .core(economy)
                 .world(world)

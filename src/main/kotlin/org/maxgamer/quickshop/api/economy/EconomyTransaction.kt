@@ -23,6 +23,7 @@ import org.bukkit.World
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.event.EconomyCommitEvent
 import org.maxgamer.quickshop.economy.Trader
+import org.maxgamer.quickshop.economy.Economy_Vault
 import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.JsonUtil
 import org.maxgamer.quickshop.util.Util
@@ -58,6 +59,7 @@ open class EconomyTransaction(
 
     @field:JsonUtil.Hidden
     val core: EconomyCore
+    private val vaultProvider: Economy_Vault.ProviderBinding?
 
     val actualAmount: Double
 
@@ -106,6 +108,7 @@ open class EconomyTransaction(
         require(amount.isFinite() && amount >= 0) { "Transaction amount must be finite and non-negative" }
         require(taxModifier.isFinite() && taxModifier >= 0 && taxModifier < 1) { "Tax must be in [0, 1)" }
         this.core = core ?: requireNotNull(QuickShop.getInstance().economy) { "No economy core is available" }
+        vaultProvider = (this.core as? Economy_Vault)?.currentBinding()
         //Calc total money and apply tax
         actualAmount = if (taxModifier.toRawBits() != 0.0.toRawBits()) {
             CalculateUtil.multiply(CalculateUtil.subtract(1.0, taxModifier), amount)
@@ -202,6 +205,7 @@ open class EconomyTransaction(
     private fun commitLocked(): CommitOutcome {
         var taxFailed = false
         try {
+            checkVaultProvider()
             if (from != null && !allowLoan) {
                 val balance = core.getBalance(from, world, currency)
                 if (!balance.isFinite() || balance < amount) {
@@ -301,6 +305,7 @@ open class EconomyTransaction(
     }
 
     private inline fun compensate(description: String, action: () -> Boolean): Boolean = try {
+        checkVaultProvider()
         action()
     } catch (failure: RuntimeException) {
         outcomeUnknown = true
@@ -310,6 +315,11 @@ open class EconomyTransaction(
             failure
         )
         false
+    }
+
+    private fun checkVaultProvider() {
+        val vault = core as? Economy_Vault ?: return
+        vault.requireTransactionThread(requireNotNull(vaultProvider) { "This transaction has no original Vault provider" })
     }
 
     /**
@@ -339,19 +349,19 @@ open class EconomyTransaction(
      * キューが停止していれば実行せずに例外で完了する。
      */
     open fun failSafeCommitAsync(): CompletableFuture<Boolean> =
-        plugin.economyDispatcher.submit("fail-safe commit ${describe()}") { failSafeCommit() }
+        plugin.economyDispatcher.submit(core, "fail-safe commit ${describe()}") { failSafeCommit() }
 
     /**
      * [commit] を QuickShop の経済キューで実行する。スレッドの扱いは [failSafeCommitAsync] と同じ。
      */
     open fun commitAsync(): CompletableFuture<Boolean> =
-        plugin.economyDispatcher.submit("commit ${describe()}") { commit() }
+        plugin.economyDispatcher.submit(core, "commit ${describe()}") { commit() }
 
     /**
      * [compensateCompletedTransaction] を QuickShop の経済キューで実行する。スレッドの扱いは [failSafeCommitAsync] と同じ。
      */
     open fun compensateCompletedTransactionAsync(): CompletableFuture<Boolean> =
-        plugin.economyDispatcher.submit("compensate ${describe()}") { compensateCompletedTransaction() }
+        plugin.economyDispatcher.submit(core, "compensate ${describe()}") { compensateCompletedTransaction() }
 
     private enum class CommitOutcome {
         SUCCESS,

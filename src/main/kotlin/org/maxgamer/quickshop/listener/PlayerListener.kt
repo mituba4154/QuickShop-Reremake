@@ -139,7 +139,7 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         }
         val p = e.player
         val block = Util.getAttached(b) ?: return
-        val controlPanelShop = plugin.shopManager.getShop(block.location) ?: return
+        val controlPanelShop = plugin.shopManager.getShop(block.location, true) ?: return
         if (Util.canManageShop(p, controlPanelShop, "quickshop.other.control")) {
             MsgUtil.sendControlPanelInfo(p, controlPanelShop)
             playClickSound(p)
@@ -232,11 +232,11 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
     private fun findNearbyShop(b: Block, p: Player): Shop? {
         if (Util.isWallSign(b.type)) {
             val attached = Util.getAttached(b) ?: return null
-            return plugin.shopManager.getShop(attached.location)
+            return plugin.shopManager.getShop(attached.location, true)
         }
         if (Util.isDoubleChest(b.blockData)) {
             val attached = Util.getSecondHalf(b) ?: return null
-            val secondHalfShop = plugin.shopManager.getShop(attached.location)
+            val secondHalfShop = plugin.shopManager.getShop(attached.location, true)
             // If player not the owner of the shop, make him select the second half of the shop
             // Otherwise owner will be able to create new double chest shop
             if (secondHalfShop != null && p.uniqueId != secondHalfShop.owner) {
@@ -259,24 +259,28 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             Util.debugLog("Ignore shop click, because some plugin cancel it.")
             return
         }
-        shop.onClick()
         playClickSound(p)
-        shop.setSignText()
         val economy = plugin.economy ?: return
-        val selling = shop.isSelling
-        // 在庫・空きはここ（ショップを所有するスレッド）で数え、残高は経済キューで照会してから画面を開く
-        val available = if (selling) shop.remainingStock else shop.remainingSpace
-        val shopLocation = shop.location
+        val shopLocation = shop.location.clone()
         val playerId = p.uniqueId
-        val account = if (selling) playerId else shop.owner
-        plugin.economyDispatcher.submit("balance for the trade menu") { economy.getBalance(account, shopLocation.world, shop.currency) }
-            .whenComplete { balance, failure ->
-                if (failure != null || balance == null) {
-                    plugin.text().of(playerId, "purchase-failed").send()
-                    return@whenComplete
+        OwnerThreads.atLocation(plugin, shopLocation, {
+            if (!Util.isLoaded(shopLocation) || shop.isDeleted || plugin.shopManager.getShop(shopLocation) !== shop) return@atLocation
+            shop.onClick()
+            shop.setSignText()
+            val selling = shop.isSelling
+            val available = if (selling) shop.remainingStock else shop.remainingSpace
+            val account = if (selling) playerId else shop.owner
+            val currency = shop.currency
+            val world = shopLocation.world
+            plugin.economyDispatcher.submit(economy, "balance for the trade menu") { economy.getBalance(account, world, currency) }
+                .whenComplete { balance, failure ->
+                    if (failure != null || balance == null) {
+                        plugin.text().of(playerId, "purchase-failed").send()
+                        return@whenComplete
+                    }
+                    OwnerThreads.forPlayer(plugin, playerId, { player -> openTradeMenu(player, shop, available, balance) }, {})
                 }
-                OwnerThreads.forPlayer(plugin, playerId, { player -> openTradeMenu(player, shop, available, balance) }, {})
-            }
+        }, {})
     }
 
     /** プレイヤーのスレッドで取引画面を開く。[available] はショップのスレッドで数えた在庫または空き */

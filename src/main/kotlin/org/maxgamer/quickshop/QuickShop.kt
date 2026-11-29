@@ -302,15 +302,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             val openInv = pluginManager.getPlugin("OpenInv")
             openInvPlugin = openInv
             if (openInv != null && Util.isFolia()) {
-                // OpenInv 自体は Folia に対応しているが、QuickShop はショップのリージョンスレッドから
-                // IOpenInv#loadPlayer / getSpecialEnderChest で所有者のエンダーチェストを読み書きする。
-                // 所有者がオンラインなら別リージョンのプレイヤーの在庫に触れ、オフラインならリージョンスレッド上で
-                // プレイヤーデータを同期読み込みするため、Folia ではエンダーチェストの在庫アクセスを無効にする
-                // （ContainerShop#inventory が null を返す）。フックの参照は残し、既存のエンダーチェストショップを
-                // 無効なコンテナとして削除しないようにする。
-                logger.warning("Disabled the OpenInv ender chest access on Folia: QuickShop would access the shop owner's ender chest from the shop's region thread " +
-                    "(the owner may be ticked by another region, and offline owners are loaded from disk synchronously). " +
-                    "Existing ender chest shops are kept, but they cannot trade while running on Folia.")
+                logger.info("On Folia, ender chest shops can access an online owner whose entity is owned by the shop's region. Offline and cross-region access require a separate inventory path.")
             }
             if (openInv != null && openInv.isEnabled) {
                 try {
@@ -493,33 +485,19 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
 
     /** 税金口座が Vault に無ければ作成を試みる */
     private fun prepareVaultTaxAccount(vault: Economy_Vault) {
-        try {
-            val taxAccount = config.getString("tax-account", "tax")
-            if (taxAccount.isNullOrEmpty()) return
-            val tax: OfflinePlayer = if (Util.isUUID(taxAccount)) {
-                PlayerFinder.findOfflinePlayerByUUID(UUID.fromString(taxAccount))
-            } else {
-                PlayerFinder.findOfflinePlayerByUUID(requireNotNull(PlayerFinder.findUUIDByName(taxAccount, true, true)))
-            }
-            if (!vault.isValid) return
-            val provider = requireNotNull(vault.vault)
-            if (provider.hasAccount(tax)) return
-            try {
-                Util.debugLog("Tax account not exists! Creating...")
-                logger.warning("QuickShop detected tax account not exists, we're trying to create one. If you see any errors, please change tax-account in config.yml to server owner in-game username")
-                if (provider.createPlayerAccount(tax)) {
-                    logger.info("Tax account created.")
-                } else {
-                    logger.warning("Cannot to create tax-account,  please change tax-account in config.yml to server owner in-game username")
-                }
-            } catch (_: Exception) {
-            }
-            if (!provider.hasAccount(tax)) {
-                logger.warning("Tax account's player never played this server before and failed to create one, that may cause server lagg or economy system error, you should change that name. But if this warning not cause any issues, you can safety ignore this.")
-            }
-        } catch (_: Exception) {
-            Util.debugLog("Failed to fix account issue.")
+        val taxAccount = config.getString("tax-account", "tax")
+        if (taxAccount.isNullOrEmpty() || !vault.isValid) return
+        val tax = if (Util.isUUID(taxAccount)) {
+            PlayerFinder.findOfflinePlayerByUUID(UUID.fromString(taxAccount))
+        } else {
+            val id = PlayerFinder.findUUIDByName(taxAccount, true, true) ?: return
+            PlayerFinder.findOfflinePlayerByUUID(id)
         }
+        economyDispatcher.submit(vault, "prepare tax account") { vault.ensureAccount(tax, taxAccount) }
+            .whenComplete { available, failure ->
+                if (failure != null) logger.log(Level.WARNING, "Could not prepare the Vault tax account.", failure)
+                else if (available != true) logger.warning("The economy provider could not create the configured tax account.")
+            }
     }
 
     override fun getConfig(): FileConfiguration = configProvider.get()
@@ -587,6 +565,8 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
      * 所有リージョンに依存する後片付けは各マネージャー側で所有確認してから行う。
      */
     final override fun onDisable() {
+        val coordinator = if (::shopManagerImpl.isInitialized) shopManagerImpl.tradeCoordinator else null
+        coordinator?.beginShutdown()
         logger.info("QuickShop is finishing remaining work, this may need a while...")
         shopInventory.close()
         val integrations = if (::integrationManager.isInitialized) integrationManager else null
@@ -601,8 +581,6 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         }
         // 進行中の取引は新しい段階を動かさず、実行前の経済処理も実行しない（無効化後にタスクを動かさない）。
         // そのうえで取引を「中断」としてジャーナルに記録する。他のリージョンには触れない
-        val coordinator = if (::shopManagerImpl.isInitialized) shopManagerImpl.tradeCoordinator else null
-        coordinator?.beginShutdown()
         val cancelledEconomyCalls = economyDispatcher.stop()
         if (cancelledEconomyCalls > 0) {
             logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
@@ -722,13 +700,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             // 書き込みに失敗したらコンソールへ直接出す
             logger.severe(result)
         }
-        // ログ出力と利用者の確認のため 10 秒待つ
-        try {
-            Thread.yield()
-            Thread.sleep(10000)
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
+        logger.handlers.forEach { it.flush() }
         Runtime.getRuntime().halt(-1)
     }
 

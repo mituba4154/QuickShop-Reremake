@@ -32,6 +32,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.Container
+import org.bukkit.block.Sign
 import org.bukkit.block.data.Waterlogged
 import org.bukkit.block.data.type.WallSign
 import org.bukkit.configuration.file.YamlConfiguration
@@ -215,26 +216,23 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      */
     override fun getShops(world: String): MutableMap<ShopChunk, MutableMap<Location, Shop>>? = shops[world]
 
-    private fun processWaterLoggedSign(container: Block, signBlock: Block) {
-        val signIsWatered = signBlock.type == Material.WATER
-        signBlock.type = Util.getSignMaterial()
-        val signBlockState = signBlock.state
-        val signBlockData = signBlockState.blockData
-        if (signIsWatered && signBlockData is Waterlogged) {
-            // 水中に直接置いたように見せる
-            signBlockData.isWaterlogged = true
-        }
+    private fun processWaterLoggedSign(signBlock: Block, face: BlockFace) {
+        val signBlockData = Bukkit.createBlockData(Util.getSignMaterial())
+        if (signBlockData is Waterlogged) signBlockData.isWaterlogged = signBlock.type == Material.WATER
         if (signBlockData is WallSign) {
-            val face = container.getFace(signBlock)
-            if (face != null) {
-                signBlockData.facing = face
-                signBlockState.blockData = signBlockData
-            }
+            signBlockData.facing = face
         } else {
-            plugin.logger.warning("Sign material ${signBlockState.type.name} not a WallSign, make sure you using correct sign material.")
+            plugin.logger.warning("Sign material ${signBlockData.material.name} is not a WallSign.")
         }
-        signBlockState.update(true)
+        signBlock.setBlockData(signBlockData, false)
     }
+
+    private fun signFace(shop: Location, sign: Location): BlockFace? =
+        BlockFace.entries.firstOrNull {
+            it.modY == 0 && kotlin.math.abs(it.modX) + kotlin.math.abs(it.modZ) == 1 &&
+                shop.world == sign.world && shop.blockY == sign.blockY &&
+                shop.blockX + it.modX == sign.blockX && shop.blockZ + it.modZ == sign.blockZ
+        }
 
     /**
      * Create a shop use Shop and Info object.
@@ -243,18 +241,25 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      * @param info The info object
      */
     override fun createShop(shop: Shop, info: Info) {
-        createShop(shop, info, null)
+        check(!pendingCreations.containsKey(Util.getBlockLocation(shop.location))) { "A shop creation is already pending" }
+        check(!autoSign || info.signBlock?.let { Bukkit.isOwnedByCurrentRegion(it) } != false) {
+            "The synchronous createShop API requires ownership of its sign block"
+        }
+        check(createShop(shop, info, null)) { "Could not create shop at ${shop.location}" }
     }
 
-    private fun createShop(shop: Shop, info: Info, fee: EconomyTransaction?): Boolean {
+    private fun createShop(shop: Shop, info: Info, fee: EconomyTransaction?, signPrepared: Boolean = false,
+                           onFailure: () -> Unit = {}): Boolean {
         Util.ensureThread(false)
         check(Bukkit.isOwnedByCurrentRegion(shop.location)) { "createShop must run on the shop's region" }
         val playerId = shop.owner
         if (plugin.server.getPlayer(playerId) == null) return false
         val signBlock = info.signBlock
-        if (signBlock != null && autoSign) {
-            if (Bukkit.isOwnedByCurrentRegion(signBlock) && (signBlock.type.isAir || signBlock.type == Material.WATER)) {
-                processWaterLoggedSign(shop.location.block, signBlock)
+        if (signBlock != null && autoSign && !signPrepared) {
+            val face = signFace(shop.location, signBlock.location)
+            if (face != null && Bukkit.isOwnedByCurrentRegion(signBlock) &&
+                (signBlock.type.isAir || signBlock.type == Material.WATER)) {
+                processWaterLoggedSign(signBlock, face)
             } else if (!plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
                 plugin.text().of(playerId, "failed-to-put-sign").send()
                 Util.debugLog("Sign cannot placed cause no enough space(Not air block)")
@@ -274,7 +279,10 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                     val local = getShops(worldName, location.blockX shr 4, location.blockZ shr 4)
                     if (local != null && local[location] === shop && !shop.isDeleted) {
                         shop.delete(true)
-                        if (shop.isDeleted) refundFailedCreation(fee, location)
+                        if (shop.isDeleted) {
+                            onFailure()
+                            refundFailedCreation(fee, location)
+                        }
                     }
                 }
             }
@@ -650,22 +658,53 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             }
             if (block.type == Material.ENDER_CHEST && !canUseEnder) return@atLocation
 
-            if (autoSign) {
-                val signType = request.signBlock?.takeIf { Bukkit.isOwnedByCurrentRegion(it) }?.type
-                val noSpace = signType == null || (signType != Material.WATER && !signType.isAir)
-                if (noSpace && !plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
-                    plugin.text().of(playerId, "failed-to-put-sign").send()
-                    return@atLocation
-                }
-            }
-
             val shop = ContainerShop(plugin, location, price, item, SimpleShopModerator(playerId), false, type,
                 YamlConfiguration(), null, false, null)
-            if (Util.fireCancellableEvent(ShopCreateEvent(shop, playerId))) return@atLocation
-            if (createCost <= 0) {
-                finishCreation(playerId, request, shop, null)
+            val key = Util.getBlockLocation(location)
+            if (pendingCreations.putIfAbsent(key, playerId) != null) {
+                plugin.text().of(playerId, "shop-already-owned").send()
+                return@atLocation
+            }
+            val cancel = Runnable {
+                pendingCreations.remove(key, playerId)
+                plugin.text().of(playerId, "shop-creation-failed").send()
+            }
+            fun continueCreation(preparedRequest: Info) {
+                if (plugin.server.getPlayer(playerId) !== p || !Util.isLoaded(location) || !Util.canBeShop(location.block)) {
+                    cancel.run()
+                    return
+                }
+                if (Util.fireCancellableEvent(ShopCreateEvent(shop, playerId))) {
+                    pendingCreations.remove(key, playerId)
+                    return
+                }
+                if (createCost <= 0) {
+                    finishCreation(p, preparedRequest, shop, null, protectionAlert)
+                } else {
+                    chargeCreationFee(p, preparedRequest, shop, economy, createCost, protectionAlert)
+                }
+            }
+            val sign = request.signBlock
+            if (autoSign && sign != null && !Bukkit.isOwnedByCurrentRegion(sign)) {
+                OwnerThreads.atLocation(plugin, sign.location, {
+                    val canPlace = canPlaceRemoteSign(location, sign, bypass)
+                    if (!canPlace && !plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
+                        pendingCreations.remove(key, playerId)
+                        plugin.text().of(playerId, "failed-to-put-sign").send()
+                    } else {
+                        val preparedRequest = if (canPlace) request
+                            else SimpleInfo(location, ShopAction.CREATE, item, null, bypass).apply { shopType = type }
+                        OwnerThreads.atLocation(plugin, location, { continueCreation(preparedRequest) }, cancel)
+                    }
+                }, cancel)
             } else {
-                chargeCreationFee(p, request, shop, economy, createCost, protectionAlert)
+                val hasSpace = sign?.type?.let { it.isAir || it == Material.WATER } == true
+                if (autoSign && !hasSpace && !plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
+                    pendingCreations.remove(key, playerId)
+                    plugin.text().of(playerId, "failed-to-put-sign").send()
+                } else {
+                    continueCreation(request)
+                }
             }
         }, { plugin.text().of(playerId, "shop-creation-failed").send() })
     }
@@ -699,15 +738,11 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         val location = shop.location
         val key = Util.getBlockLocation(location)
         val playerId = shop.owner
-        if (pendingCreations.putIfAbsent(key, playerId) != null) {
-            plugin.text().of(playerId, "shop-already-owned").send()
-            return
-        }
         val world = location.world
         val currency = plugin.currency
         val toTaxAccount = plugin.config.getBoolean("shop.cost-goto-tax-account")
         val taxAccount = cacheTaxAccount
-        plugin.economyDispatcher.submit("shop creation fee at $location") {
+        plugin.economyDispatcher.submit(economy, "shop creation fee at $location") {
             val transaction = EconomyTransaction.builder()
                 .taxAccount(taxAccount)
                 .taxModifier(0.0)
@@ -723,8 +758,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             val transaction = result?.first
             val charged = failure == null && result?.second == true
             OwnerThreads.atLocation(plugin, location, {
-                pendingCreations.remove(key)
                 if (!charged) {
+                    pendingCreations.remove(key, playerId)
                     if (failure != null || transaction == null) {
                         plugin.text().of(playerId, "purchase-failed").send()
                         plugin.logger.log(Level.WARNING, "The shop creation fee at $location could not be charged", failure)
@@ -741,13 +776,14 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                 val creator = plugin.server.getPlayer(playerId)
                 if (creator !== p || getShop(location) != null || !Util.isLoaded(location) || !Util.canBeShop(location.block)
                     || !checkCreationProtection(p, playerId, info, location, protectionAlert)) {
+                    pendingCreations.remove(key, playerId)
                     plugin.text().of(playerId, "shop-creation-failed").send()
                     refundFailedCreation(transaction, location)
                     return@atLocation
                 }
-                finishCreation(playerId, info, shop, transaction)
+                finishCreation(p, info, shop, transaction, protectionAlert)
             }, {
-                pendingCreations.remove(key)
+                pendingCreations.remove(key, playerId)
                 if (charged) {
                     plugin.text().of(playerId, "shop-creation-failed").send()
                     refundFailedCreation(transaction, location)
@@ -756,12 +792,84 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         }
     }
 
-    /** ショップの位置を所有するスレッドで作成を仕上げる。作れなければ作成費を返す */
-    private fun finishCreation(playerId: UUID, info: Info, shop: ContainerShop, fee: EconomyTransaction?) {
-        if (!createShop(shop, info, fee)) {
-            refundFailedCreation(fee, shop.location)
+    private fun canPlaceRemoteSign(shop: Location, sign: Block, bypass: Boolean): Boolean =
+        signFace(shop, sign.location) != null && Util.isLoaded(sign.location) &&
+            (sign.type.isAir || sign.type == Material.WATER) &&
+            (bypass || plugin.permissionChecker.canBuildWithoutPlayer(sign.location).isSuccess)
+
+    /** ショップ座標の予約は、看板とショップの両方の処理が終わるまで保持する。 */
+    private fun finishCreation(creator: Player, info: Info, shop: ContainerShop, fee: EconomyTransaction?,
+                               protectionAlert: Boolean) {
+        val location = shop.location.clone()
+        val playerId = shop.owner
+        val key = Util.getBlockLocation(location)
+        fun cancel() {
+            pendingCreations.remove(key, playerId)
+            refundFailedCreation(fee, location)
+            plugin.text().of(playerId, "shop-creation-failed").send()
+        }
+        fun register(signPrepared: Boolean, restoreSign: () -> Unit) {
+            if (plugin.server.getPlayer(playerId) !== creator || !Util.isLoaded(location) ||
+                getShop(location, true) != null || !Util.canBeShop(location.block) ||
+                (signPrepared && !checkCreationProtection(creator, playerId, info, location, protectionAlert)) ||
+                !createShop(shop, info, fee, signPrepared, restoreSign)) {
+                restoreSign()
+                cancel()
+                return
+            }
+            pendingCreations.remove(key, playerId)
+            afterCreation(playerId, shop)
+        }
+
+        val sign = info.signBlock
+        if (!autoSign || sign == null || Bukkit.isOwnedByCurrentRegion(sign)) {
+            register(false) {}
             return
         }
+        val signLocation = sign.location
+        val face = signFace(location, signLocation)
+        OwnerThreads.atLocation(plugin, signLocation, {
+            if (face == null || !canPlaceRemoteSign(location, sign, info.isBypassed)) {
+                if (plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
+                    OwnerThreads.atLocation(plugin, location, { register(true) {} }, ::cancel)
+                } else {
+                    cancel()
+                }
+                return@atLocation
+            }
+            val original = sign.blockData
+            processWaterLoggedSign(sign, face)
+            val placed = sign.state as? Sign
+            if (placed == null) {
+                sign.setBlockData(original, false)
+                cancel()
+                return@atLocation
+            }
+            shop.claimShopSign(placed)
+            if (!placed.update(false, false)) {
+                sign.setBlockData(original, false)
+                cancel()
+                return@atLocation
+            }
+            val restore = {
+                OwnerThreads.atLocation(plugin, signLocation, {
+                    if (Util.isLoaded(signLocation) && plugin.shopManager.getShop(location, true) == null) {
+                        val current = sign.state as? Sign
+                        val owner = current?.persistentDataContainer?.get(Shop.SHOP_NAMESPACED_KEY, ShopSignPersistentDataType.INSTANCE)
+                        if (owner?.equals(location.world.name, location.blockX, location.blockY, location.blockZ) == true) {
+                            sign.setBlockData(original, false)
+                        }
+                    }
+                }, {})
+            }
+            OwnerThreads.atLocation(plugin, location, { register(true, restore) }, {
+                restore()
+                cancel()
+            })
+        }, ::cancel)
+    }
+
+    private fun afterCreation(playerId: UUID, shop: ContainerShop) {
         if (!plugin.config.getBoolean("shop.lock")) plugin.text().of(playerId, "shops-arent-locked").send()
         // 隣が買い取りショップなら売値より高くないか知らせる
         if (shop.isDoubleShop) {
@@ -971,7 +1079,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             val world = location.world
             val currency = shop.currency
             val account = if (buying) shop.owner else playerId
-            plugin.economyDispatcher.submit("balance for trading all items") { eco.getBalance(account, world, currency) }
+            plugin.economyDispatcher.submit(eco, "balance for trading all items") { eco.getBalance(account, world, currency) }
                 .whenComplete { balance, failure ->
                     if (failure != null || balance == null) {
                         plugin.text().of(playerId, "purchase-failed").send()
