@@ -34,10 +34,22 @@ import org.maxgamer.quickshop.shop.trade.OwnerThreads
 import org.maxgamer.quickshop.util.MsgUtil
 import org.maxgamer.quickshop.util.PlayerFinder
 import org.maxgamer.quickshop.util.WarningSender
+import com.google.gson.JsonObject
+import org.maxgamer.quickshop.economy.EconomyIdentity
+import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * 維持費の徴収。周期ごとに全ショップの一覧を取り、グローバルリージョンから 1 ティックあたり [DISPATCH_PER_TICK] 件ずつ
+ * 各ショップのリージョンへ振り分ける。経済処理中の件数は [MAX_IN_FLIGHT] 件までとし、前の周期が終わっていなければ
+ * 次の周期は見送る（タスクと経済キューを無制限に増やさない）。
+ */
 class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
     private val warnings = WarningSender(plugin, 6000)
+    private val running = AtomicBoolean()
+    private val inFlight = AtomicInteger()
 
     override fun run() {
         val cost = plugin.config.getDouble("shop.ongoing-fee.cost-per-shop")
@@ -45,17 +57,46 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
             warnings.sendWarn("The ongoing shop fee must be finite and non-negative.")
             return
         }
+        if (!running.compareAndSet(false, true)) {
+            warnings.sendWarn("The previous ongoing fee cycle has not finished; skipping this cycle.")
+            return
+        }
         val allowLoan = plugin.config.getBoolean("shop.allow-economy-loan")
         val ignoreUnlimited = plugin.config.getBoolean("shop.ongoing-fee.ignore-unlimited")
-        for (shop in plugin.shopManager.allShops) {
+        val pending = ArrayDeque(plugin.shopManager.allShops)
+        dispatch(pending, cost, allowLoan, ignoreUnlimited)
+    }
+
+    /** グローバルリージョンで、上限の範囲でショップのリージョンへ振り分ける */
+    private fun dispatch(pending: ArrayDeque<Shop>, cost: Double, allowLoan: Boolean, ignoreUnlimited: Boolean) {
+        if (!plugin.isEnabled) {
+            running.set(false)
+            return
+        }
+        var sent = 0
+        while (sent < DISPATCH_PER_TICK && inFlight.get() < MAX_IN_FLIGHT) {
+            val shop = pending.pollFirst() ?: break
             val location = shop.location.clone()
-            if (!location.isWorldLoaded) continue
+            if (!location.isWorldLoaded || shop.isDeleted) continue
+            inFlight.incrementAndGet()
+            sent++
             Bukkit.getRegionScheduler().execute(plugin, location) {
                 if (!shop.isDeleted && (!shop.isUnlimited || !ignoreUnlimited)) {
                     charge(shop, location, cost, allowLoan)
+                } else {
+                    inFlight.decrementAndGet()
                 }
             }
         }
+        if (pending.isEmpty()) {
+            running.set(false)
+            return
+        }
+        Bukkit.getGlobalRegionScheduler().runDelayed(plugin, { dispatch(pending, cost, allowLoan, ignoreUnlimited) }, 1)
+    }
+
+    private fun finished() {
+        inFlight.decrementAndGet()
     }
 
     /**
@@ -63,8 +104,12 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
      * どの段でも待たない。
      */
     private fun charge(shop: Shop, location: Location, cost: Double, allowLoan: Boolean) {
-        val economy = plugin.economy ?: return
-        val world = location.world ?: return
+        val economy = plugin.economy
+        val world = location.world
+        if (economy == null || world == null) {
+            finished()
+            return
+        }
         val owner = shop.owner
         val currency = shop.currency
         if (allowLoan) {
@@ -75,27 +120,38 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
             .whenComplete { balance, failure ->
                 if (failure != null || balance == null) {
                     warnings.sendWarn("Could not check the balance for the ongoing shop fee: $failure")
+                    finished()
                     return@whenComplete
                 }
                 OwnerThreads.atLocation(plugin, location, {
                     // 照会の間に削除・所有者の変更があれば今回は見送る
-                    if (shop.isDeleted || shop.owner != owner) return@atLocation
-                    if (balance < cost) {
+                    if (shop.isDeleted || shop.owner != owner) {
+                        finished()
+                    } else if (balance < cost) {
                         removeOnOwningRegion(shop, location)
+                        finished()
                     } else {
                         chargeOnShop(shop, location, economy, owner, cost, allowLoan)
                     }
-                }, {})
+                }, ::finished)
             }
     }
 
     /** ショップのスレッドで ShopOngoingFeeEvent を発火し、確定した額を経済キューで徴収する */
     private fun chargeOnShop(shop: Shop, location: Location, economy: AbstractEconomy, owner: UUID, cost: Double, allowLoan: Boolean) {
-        val world = location.world ?: return
+        val world = location.world
+        if (world == null) {
+            finished()
+            return
+        }
         val event = ShopOngoingFeeEvent(shop, owner, cost)
-        if (!event.callEvent()) return
+        if (!event.callEvent()) {
+            finished()
+            return
+        }
         if (!event.cost.isFinite() || event.cost < 0) {
             warnings.sendWarn("A shop fee event supplied an invalid amount.")
+            finished()
             return
         }
         val amount = event.cost
@@ -103,20 +159,55 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
         // ShopTaxAccountGettingEvent を発火することがあるので、ショップのスレッドで解決する
         val taxAccount = shop.taxAccount?.let { Trader.adapt(PlayerFinder.findOfflinePlayerByUUID(it)) }
             ?: (plugin.shopManager as SimpleShopManager).cacheTaxAccount
-        plugin.economyDispatcher.submit(economy, "ongoing fee at $location") {
-            val transaction = EconomyTransaction.builder()
-                .core(economy)
-                .world(world)
-                .currency(currency)
-                .allowLoan(allowLoan)
-                .amount(amount)
-                .from(owner)
-                .to(taxAccount?.uniqueId)
-                .build()
-            transaction to transaction.failSafeCommit()
+        val journal = (plugin.shopManager as SimpleShopManager).tradeCoordinator.journal
+        val id = UUID.randomUUID()
+        val identity = EconomyIdentity.of(economy)
+        val started = AtomicBoolean()
+        fun record(state: String, payment: JsonObject?, resolved: Boolean) = JsonObject().apply {
+            addProperty("id", id.toString())
+            addProperty("time", System.currentTimeMillis())
+            addProperty("kind", "ONGOING_FEE")
+            addProperty("settlement", state)
+            addProperty("shopOwner", owner.toString())
+            addProperty("world", world.name)
+            addProperty("x", location.blockX)
+            addProperty("y", location.blockY)
+            addProperty("z", location.blockZ)
+            addProperty("total", amount)
+            addProperty("currency", currency)
+            identity?.let { add("economy", it.toJson()) }
+            payment?.let { add("payment", it) }
+            addProperty("closed", resolved || state != "PAYMENT_PENDING")
+            addProperty("resolved", resolved)
+        }
+        // 記録を保存してから徴収する。保存できなければ今回は徴収しない
+        journal.recordDurably(record("PAYMENT_PENDING", null, false)).thenCompose {
+            plugin.economyDispatcher.submit(economy, "ongoing fee $id at $location") {
+                started.set(true)
+                val transaction = EconomyTransaction.builder()
+                    .core(economy)
+                    .world(world)
+                    .currency(currency)
+                    .allowLoan(allowLoan)
+                    .amount(amount)
+                    .from(owner)
+                    .to(taxAccount?.uniqueId)
+                    .build()
+                transaction to transaction.failSafeCommit()
+            }
         }.whenComplete { result, failure ->
-            if (failure != null || result?.second != true) {
-                warnings.sendWarn("Could not charge the ongoing shop fee: ${result?.first?.lastError ?: failure}")
+            finished()
+            val transaction = result?.first
+            val state = when {
+                result?.second == true -> "SUCCEEDED"
+                !started.get() -> "NOT_EXECUTED"
+                failure != null || transaction?.hasUnreconciledFailure == true -> "UNKNOWN"
+                else -> "FAILED"
+            }
+            // 未実行・失敗（何も変わっていない）・成功は確定。不明だけが照合を要する
+            journal.record(record(state, transaction?.toJournal(), state != "UNKNOWN"))
+            if (state != "SUCCEEDED") {
+                warnings.sendWarn("Could not charge the ongoing shop fee $id ($state): ${transaction?.lastError ?: failure}")
             }
         }
     }
@@ -135,5 +226,10 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
         val position = "World:${location.world?.name} X:${location.blockX} Y:${location.blockY} Z:${location.blockZ}"
         val message = LocalizedMessagePair.of("shop-removed-cause-ongoing-fee", position)
         MsgUtil.send(shop, owner, ShopTransactionMessageContainer.ofLocalizedMessageWithItem(message, null, null))
+    }
+
+    private companion object {
+        const val DISPATCH_PER_TICK = 64
+        const val MAX_IN_FLIGHT = 32
     }
 }

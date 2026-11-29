@@ -415,7 +415,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             return
         }
         session.releaseEscrow()
-        session.itemsDelivered = true
+        session.delivered(GoodsDestination.TRADER)
         record(session)
         showResult(session)
         onShop(session, { finishOnShop(session) }, { complete(session, "the shop region is unavailable for notifications") })
@@ -457,7 +457,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     private fun completeShopDelivery(session: TradeSession) {
         // 在庫を数えない無制限ショップは、従来どおり品物を受け取って消費する
         session.releaseEscrow()
-        session.itemsDelivered = true
+        session.delivered(if (session.snapshot.virtualStock) GoodsDestination.CONSUMED else GoodsDestination.SHOP)
         record(session)
         onShop(session, { finishOnShop(session) }, {
             complete(session, "the shop region is unavailable for notifications")
@@ -489,7 +489,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             compensate(session, "the item transfer failed")
             return
         }
-        session.itemsDelivered = true
+        session.delivered(if (session.kind == TradeKind.PLAYER_BUYS) GoodsDestination.TRADER else GoodsDestination.SHOP)
         finishOnShop(session)
         if (session.kind == TradeKind.PLAYER_BUYS) showResult(session)
     }
@@ -605,7 +605,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             if (traderKeepsPayment) {
                 if (session.snapshot.virtualStock) {
                     session.releaseEscrow()
-                    session.itemsDelivered = true
+                    session.delivered(GoodsDestination.CONSUMED)
                     fail(session, "$reason; the items were consumed by the unlimited shop")
                 } else {
                     toPending(session, session.snapshot.owner, session.escrowYaml, "payment could not be reversed") {
@@ -630,6 +630,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             EscrowOrigin.PLAYER -> onTraderSide(session, { inventory ->
                 if (ShopInventoryTransfer.put(inventory, session.escrow, plugin.logger)) {
                     session.releaseEscrow()
+                    session.goodsTo = GoodsDestination.TRADER
                     fail(session, reason)
                 } else {
                     toPending(session, session.trader, session.escrowYaml, "the trader inventory was full") { fail(session, reason) }
@@ -641,6 +642,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             EscrowOrigin.SHOP -> onStockInventory(session, { chest ->
                 if (ShopInventoryTransfer.put(chest, session.escrow, plugin.logger)) {
                     session.releaseEscrow()
+                    session.goodsTo = GoodsDestination.SHOP
                     refreshSigns(session.shop)
                     fail(session, reason)
                 } else {
@@ -878,7 +880,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 session.pendingWrite = false
                 if (failure == null) {
                     session.releaseEscrow()
-                    session.itemsDelivered = true
+                    session.delivered(if (owner == session.trader) GoodsDestination.TRADER else GoodsDestination.SHOP)
                     session.note = "items saved as pending delivery for $owner: $reason"
                 }
             }

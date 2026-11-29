@@ -442,10 +442,12 @@ open class ContainerShop : Shop {
         val worldName = world.name
         val id = UUID.randomUUID()
         val journal = (plugin.shopManager as SimpleShopManager).tradeCoordinator.journal
+        val economyIdentity = org.maxgamer.quickshop.economy.EconomyIdentity.of(economy)
         fun refundRecord(state: String, closed: Boolean = false, resolved: Boolean = false) = JsonObject().apply {
             addProperty("id", id.toString())
             addProperty("time", System.currentTimeMillis())
             addProperty("kind", "SHOP_DELETION_REFUND")
+            economyIdentity?.let { add("economy", it.toJson()) }
             addProperty("settlement", state)
             addProperty("shopOwner", owner.toString())
             addProperty("world", worldName)

@@ -472,6 +472,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
                 return false
             }
             economy = ServiceInjector.getEconomy(core)
+            scheduleJournalRecovery()
         } catch (e: Throwable) {
             logger.log(Level.WARNING, "Something going wrong when loading up economy system", e)
             logger.severe("QuickShop could not hook into a economy/Not found Vault or Reserve!")
@@ -481,6 +482,20 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             return false
         }
         return true
+    }
+
+    /**
+     * 経済サービスの準備後、前回までの未完了の取引記録を区分し、安全に閉じられるもの・自動で戻せる入出金を処理する。
+     * Vault のサービス登録を待つため少し遅らせる。同じ記録を何度処理しても二重に実行しない。
+     */
+    private fun scheduleJournalRecovery() {
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, {
+            if (!isEnabled) return@runDelayed
+            shopManagerImpl.tradeCoordinator.journal.startupRecovery().whenComplete { summary, failure ->
+                if (failure != null) logger.log(Level.SEVERE, "Could not classify unresolved trade journal entries.", failure)
+                else logger.info(summary)
+            }
+        }, 100)
     }
 
     /** 税金口座が Vault に無ければ作成を試みる */

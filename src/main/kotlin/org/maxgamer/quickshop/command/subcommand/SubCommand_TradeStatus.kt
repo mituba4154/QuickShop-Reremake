@@ -14,26 +14,46 @@ internal class SubCommand_TradeStatus(private val plugin: QuickShop) : CommandHa
     override fun onCommand(sender: ConsoleCommandSender, commandLabel: String, cmdArg: Array<String>) {
         val journal = (plugin.shopManager as SimpleShopManager).tradeCoordinator.journal
         val result = if (cmdArg.firstOrNull().equals("list", ignoreCase = true)) {
-            val page = if (cmdArg.size == 1) 1 else cmdArg.getOrNull(1)?.toIntOrNull()
-            if (cmdArg.size > 2 || page == null || page < 1) {
-                sender.sendMessage("Usage: quickshop tradestatus list [page]")
+            // list [page] [状態・区分による絞り込み]
+            val page = cmdArg.getOrNull(1)?.toIntOrNull()
+            val filter = when {
+                cmdArg.size == 1 -> null
+                page == null && cmdArg.size == 2 -> cmdArg[1]
+                cmdArg.size == 3 -> cmdArg[2]
+                else -> null
+            }
+            if (cmdArg.size > 3 || (cmdArg.size == 3 && page == null) || (page != null && page < 1)) {
+                sender.sendMessage(USAGE)
                 return
             }
-            journal.listUnresolved(page)
+            journal.listUnresolved(page ?: 1, filter)
         } else {
             val id = cmdArg.firstOrNull()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            val acknowledge = cmdArg.size == 2 && cmdArg[1].equals("acknowledge", ignoreCase = true)
-            val recover = cmdArg.size == 3 && cmdArg[1].equals("recover-items", ignoreCase = true)
-                && cmdArg[2].equals("confirm", ignoreCase = true)
-            if (id == null || (cmdArg.size != 1 && !acknowledge && !recover)) {
-                sender.sendMessage("Usage: quickshop tradestatus <trade UUID> [acknowledge | recover-items confirm], or quickshop tradestatus list [page]")
+            val action = cmdArg.getOrNull(1)?.lowercase()
+            if (id == null) {
+                sender.sendMessage(USAGE)
                 return
             }
             when {
-                acknowledge -> journal.acknowledge(id, sender.name)
-                recover -> journal.recoverItems(id, sender.name)
-                else -> journal.lookup(id).thenApply { record ->
+                cmdArg.size == 1 -> journal.lookup(id).thenApply { record ->
                     record?.toString() ?: "No active or unresolved journal entry for $id."
+                }
+                action == "acknowledge" && cmdArg.size == 2 -> journal.acknowledge(id, sender.name)
+                action == "recover-items" && cmdArg.size == 3 && cmdArg[2].equals("confirm", true) ->
+                    journal.recoverItems(id, sender.name)
+                action == "refund" && !sender.hasPermission(REFUND_PERMISSION) -> {
+                    sender.sendMessage("Refunds require the $REFUND_PERMISSION permission.")
+                    return
+                }
+                action == "refund" && cmdArg.size == 2 -> journal.refundPreview(id, sender.name)
+                action == "refund" && cmdArg.size == 4 && cmdArg[2].equals("confirm", true) ->
+                    journal.refundConfirm(id, cmdArg[3], sender.name)
+                action == "settlement" && cmdArg.size == 4 && cmdArg[3].equals("confirm", true) &&
+                    cmdArg[2].lowercase() in setOf("succeeded", "failed") ->
+                    journal.confirmSettlement(id, cmdArg[2].equals("succeeded", true), sender.name)
+                else -> {
+                    sender.sendMessage(USAGE)
+                    return
                 }
             }
         }
@@ -43,5 +63,11 @@ internal class SubCommand_TradeStatus(private val plugin: QuickShop) : CommandHa
                 sender.sendMessage(if (failure == null) message else "Trade journal access failed. See the server log.")
             }
         }
+    }
+
+    private companion object {
+        const val REFUND_PERMISSION = "quickshop.recovery.refund"
+        const val USAGE = "Usage: quickshop tradestatus list [page] [state], quickshop tradestatus <trade UUID> " +
+            "[acknowledge | recover-items confirm | refund | refund confirm <token> | settlement <succeeded|failed> confirm]"
     }
 }

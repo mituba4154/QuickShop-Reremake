@@ -23,6 +23,7 @@ import org.bukkit.World
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.event.EconomyCommitEvent
 import org.maxgamer.quickshop.economy.Trader
+import org.maxgamer.quickshop.economy.EconomyIdentity
 import org.maxgamer.quickshop.economy.Economy_Vault
 import org.maxgamer.quickshop.util.CalculateUtil
 import org.maxgamer.quickshop.util.JsonUtil
@@ -62,6 +63,9 @@ open class EconomyTransaction(
     @field:JsonUtil.Hidden
     val core: EconomyCore
     private val vaultProvider: Economy_Vault.ProviderBinding?
+
+    /** 取引の生成時に確定した経済サービス。以後の補償・返金はこれと同じサービスでなければ実行しない */
+    internal val identity: EconomyIdentity?
     private var nativeTransferCompleted = false
     internal var requireTaxPayment = false
     internal var insufficientFunds = false
@@ -121,6 +125,8 @@ open class EconomyTransaction(
         require(taxModifier.isFinite() && taxModifier >= 0 && taxModifier < 1) { "Tax must be in [0, 1)" }
         this.core = core ?: requireNotNull(QuickShop.getInstance().economy) { "No economy core is available" }
         vaultProvider = (this.core as? Economy_Vault)?.currentBinding()
+        identity = vaultProvider?.let { EconomyIdentity.of(this.core as Economy_Vault, it) }
+            ?: EconomyIdentity.of(this.core)
         //Calc total money and apply tax
         actualAmount = if (taxModifier.toRawBits() != 0.0.toRawBits()) {
             CalculateUtil.multiply(CalculateUtil.subtract(1.0, taxModifier), amount)
@@ -195,6 +201,10 @@ open class EconomyTransaction(
         }
         Util.debugLog("Transaction begin: Regular Commit --> $from => $to; Amount: $amount Total(include tax): $actualAmount Tax: $tax, EconomyCore: ${core.name}")
         steps = TransactionSteps.CHECK
+        if (!representable()) {
+            lastError = "The amount $amount exceeds the precision the economy can represent."
+            return false
+        }
         if (!callback.onCommit(this)) {
             lastError = "Plugin cancelled this transaction."
             return false
@@ -274,6 +284,31 @@ open class EconomyTransaction(
             return CommitOutcome.FAILED
         }
         return if (taxFailed) CommitOutcome.TAX_FAILED else CommitOutcome.SUCCESS
+    }
+
+    /**
+     * 金額を経済サービスの精度で正確に表せるか。小数桁数を公開するサービスはその桁、それ以外は 2 桁で判定し、
+     * 倍精度で 1 単位未満を表せなくなる金額（2^53 / 10^桁）を拒否する。丸め方は変えない。
+     */
+    private fun representable(): Boolean {
+        val digits = ((core as? Economy_Vault)?.fractionalDigits() ?: DEFAULT_FRACTIONAL_DIGITS).coerceIn(0, 8)
+        return amount <= MAX_EXACT_INTEGER / Math.pow(10.0, digits.toDouble())
+    }
+
+    /** 取引記録に保存する決済の内容。復旧時に、どの経済サービスのどの口座へいくら動いたかを照合する */
+    internal fun toJournal(): com.google.gson.JsonObject = com.google.gson.JsonObject().apply {
+        addProperty("from", from?.toString())
+        addProperty("to", to?.toString())
+        addProperty("taxAccount", taxer?.uniqueId?.toString())
+        addProperty("taxAccountName", taxer?.name)
+        addProperty("amount", amount)
+        addProperty("debit", debit)
+        addProperty("credit", credit)
+        addProperty("taxPayment", taxPayment)
+        addProperty("taxDeposited", taxDeposited)
+        addProperty("world", world.name)
+        addProperty("currency", currency)
+        identity?.let { add("economy", it.toJson()) }
     }
 
     private fun roundPayments() {
@@ -551,6 +586,10 @@ open class EconomyTransaction(
     }
 
     companion object {
+        /** 倍精度で連続して表せる最大の整数（2^53） */
+        private const val MAX_EXACT_INTEGER = 9007199254740992.0
+        private const val DEFAULT_FRACTIONAL_DIGITS = 2
+
         @JvmStatic
         fun builder(): EconomyTransactionBuilder = EconomyTransactionBuilder()
     }

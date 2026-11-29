@@ -98,6 +98,29 @@ enum class Compensation {
     FAILED
 }
 
+/** 品物が最終的に渡った側。管理者返金で「支払った側が品物を受け取っていないか」を判定する */
+enum class GoodsDestination {
+    /** まだどこにも渡っていない（預かり中・不明を含む） */
+    NONE,
+
+    /** 取引者（インベントリまたは取引者の受け取り待ち） */
+    TRADER,
+
+    /** ショップ側（チェストまたは所有者の受け取り待ち） */
+    SHOP,
+
+    /** 在庫を数えない無制限ショップが品物を消費した */
+    CONSUMED
+}
+
+/**
+ * 決済の状態（指示書の 7 区分）。[Settlement] と [Compensation]、照合要否から導く。
+ * タイムアウト・例外・キャンセルは FAILED ではなく UNKNOWN として扱う。
+ */
+enum class SettlementState {
+    NOT_EXECUTED, RUNNING, SUCCEEDED, FAILED, UNKNOWN, REFUNDED, RECONCILE
+}
+
 /** 預かり品の出どころ */
 enum class EscrowOrigin {
     NONE,
@@ -255,6 +278,28 @@ class TradeSession(
     var itemsDelivered = false
 
     @Volatile
+    var goodsTo: GoodsDestination = GoodsDestination.NONE
+
+    /** 品物を渡した。行き先を記録してから itemsDelivered を立てる */
+    fun delivered(destination: GoodsDestination) {
+        synchronized(lock) {
+            goodsTo = destination
+            itemsDelivered = true
+        }
+    }
+
+    val settlementState: SettlementState
+        get() = when {
+            compensation == Compensation.SUCCEEDED -> SettlementState.REFUNDED
+            settlement == Settlement.UNKNOWN || transaction?.outcomeUnknown == true -> SettlementState.UNKNOWN
+            needsAttention || compensation == Compensation.FAILED -> SettlementState.RECONCILE
+            settlement == Settlement.PENDING -> SettlementState.RUNNING
+            settlement == Settlement.SUCCEEDED -> SettlementState.SUCCEEDED
+            settlement == Settlement.FAILED -> SettlementState.FAILED
+            else -> SettlementState.NOT_EXECUTED
+        }
+
+    @Volatile
     internal var pendingWrite = false
 
     @Volatile
@@ -291,11 +336,16 @@ class TradeSession(
             addProperty("escrowOrigin", escrowOrigin.name)
             addProperty("escrowHeld", escrowHeld)
             addProperty("itemsDelivered", itemsDelivered)
+            addProperty("goodsTo", goodsTo.name)
+            addProperty("settlementState", settlementState.name)
+            addProperty("payer", payer?.toString())
+            addProperty("payee", payee?.toString())
             addProperty("inventoryOutcomeUnknown", inventoryOutcomeUnknown)
             addProperty("pendingDeliveryIntent", pendingWrite)
             addProperty("virtualStock", snapshot.virtualStock)
             add("escrow", JsonArray().apply { escrowYaml.forEach { add(it) } })
             transaction?.let { transaction ->
+                add("payment", transaction.toJournal())
                 addProperty("economyStep", transaction.steps.name)
                 addProperty("economyError", transaction.lastError)
                 addProperty("economyOutcomeUnknown", transaction.outcomeUnknown)

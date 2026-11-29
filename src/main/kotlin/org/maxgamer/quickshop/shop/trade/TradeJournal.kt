@@ -50,7 +50,10 @@ import java.util.logging.Level
  * - `plugins/QuickShop/trade-journal/journal-*.jsonl` に、取引の段階が変わるたびに状態全体を一行（JSON Lines）で追記する。
  *   取引ごとに最後の行が最新の状態で、`closed`（終了）と `resolved`（管理者の対応が不要）を持つ。
  * - 起動時に前回までのファイルを読み、閉じていない取引・決済結果が不明な取引・補償に失敗した取引があれば
- *   ファイルを `unresolved/` へ移して件数とパスを SEVERE で通知する。自動の再試行・返金はしない。
+ *   ファイルを `unresolved/` へ移して件数とパスを SEVERE で通知する。経済サービスの準備後に [startupRecovery] が
+ *   各取引を [RecoveryCategory] に区分し、副作用が無いと確定したものを閉じ、内容と未実行が確定した入出金だけを自動実行する。
+ *   決済結果・品物の保存状態が不明なものは自動で再試行・返金・配布しない。
+ * - `unresolved/reviewed/<id>.json` は取引ごとの復旧・照合の状態、`admin-actions.jsonl` は管理操作の履歴。
  * - `pending/<uuid>.json` は、切断などで本人へ渡せなかったアイテム（受け取り待ち）。次回参加時に渡す。
  *
  * 書き込みはすべて一本の専用スレッドで順番に行う（ファイル I/O をティックスレッドで行わない）。
@@ -59,6 +62,12 @@ class TradeJournal(private val plugin: QuickShop) {
     private val directory = File(plugin.dataFolder, "trade-journal")
     private val pendingDirectory = File(directory, "pending")
     private val unresolvedDirectory = File(directory, "unresolved")
+    private val adminLog = File(directory, "admin-actions.jsonl")
+
+    /** 返金の確認トークン。専用スレッドだけが触る */
+    private val refundTokens = HashMap<String, RefundToken>()
+
+    private class RefundToken(val trade: UUID, val operator: String, val fingerprint: String, val expiresAt: Long)
     private val gson = Gson()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "QuickShop-TradeJournal").apply { isDaemon = true }
@@ -110,6 +119,11 @@ class TradeJournal(private val plugin: QuickShop) {
         execute("record trade ${session.id}") { append(record) }
     }
 
+    /** 取引以外（維持費など）の記録を追記する */
+    internal fun record(record: JsonObject) {
+        execute("record journal entry ${record.get("id")?.asString}") { append(record) }
+    }
+
     internal fun recordDurably(session: TradeSession): CompletableFuture<Unit> =
         recordDurably(session.toJournal())
 
@@ -131,7 +145,7 @@ class TradeJournal(private val plugin: QuickShop) {
         record
     }
 
-    internal fun listUnresolved(page: Int): CompletableFuture<String> = submit("list unresolved trades") {
+    internal fun listUnresolved(page: Int, filter: String? = null): CompletableFuture<String> = submit("list unresolved trades") {
         requireLease()
         val latest = LinkedHashMap<String, JsonObject>()
         for (journal in archivedJournals()) {
@@ -146,19 +160,24 @@ class TradeJournal(private val plugin: QuickShop) {
             }
         }
         carried.forEach { (id, line) -> parseRecord(line)?.let { latest[id] = it.second } }
+        val economy = org.maxgamer.quickshop.economy.EconomyIdentity.of(plugin.economy)
         val unresolved = latest.entries.mapNotNull { (id, record) ->
             val tradeId = runCatching { UUID.fromString(id) }.getOrNull() ?: return@mapNotNull null
             if (record.get("resolved")?.asBoolean == true || hasCompletedReview(tradeId)) return@mapNotNull null
             val stage = record.get("stage")?.asString ?: record.get("kind")?.asString ?: "unknown"
-            val settlement = record.get("settlement")?.asString ?: "unknown"
-            Triple(tradeId, "$stage / $settlement", record.time())
+            val settlement = record.get("settlementState")?.asString ?: record.get("settlement")?.asString ?: "unknown"
+            val category = JournalRecovery.classify(record, readReview(tradeId), economy)
+            val reviewState = readReview(tradeId)?.get("state")?.asString
+            if (filter != null && !filter.equals(category.name, true) && !filter.equals(settlement, true) &&
+                !filter.equals(stage, true) && !filter.equals(reviewState, true)) return@mapNotNull null
+            Triple(tradeId, "$stage / $settlement / ${category.name}${reviewState?.let { " / review=$it" } ?: ""}", record.time())
         }.sortedByDescending { it.third }
         val pageSize = 20
         val pages = ((unresolved.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         if (page !in 1..pages) return@submit "Page $page is outside the available range (1-$pages)."
         if (unresolved.isEmpty()) return@submit "No unresolved journal entries."
         buildString {
-            appendLine("Unresolved journal entries ($page/$pages, ${unresolved.size} total):")
+            appendLine("Unresolved journal entries ($page/$pages, ${unresolved.size} total${filter?.let { ", filter=$it" } ?: ""}):")
             unresolved.drop((page - 1) * pageSize).take(pageSize).forEach { (id, state) -> appendLine("$id $state") }
         }.trimEnd()
     }
@@ -172,14 +191,21 @@ class TradeJournal(private val plugin: QuickShop) {
             }
             if (record.get("resolved")?.asBoolean == true) return@submit "Trade $id is already resolved."
             val review = reviewFile(id)
-            if (review.isFile) return@submit "Trade $id already has a recorded administrator review."
-            review.parentFile.mkdirs()
-            val confirmation = JsonObject().apply {
+            val before = readReview(id)
+            val beforeState = before?.get("state")?.asString ?: before?.let { "ACKNOWLEDGED" }
+            // 実行中の入出金（意図だけが残っている状態を含む）は照合済みにできない。結果不明・失敗は管理者が照合して閉じられる
+            if (beforeState != null && beforeState !in setOf("REFUND_UNKNOWN", "REFUND_FAILED", "AUTO_RECOVERY_UNKNOWN",
+                    "AUTO_RECOVERY_FAILED", "SETTLEMENT_CONFIRMED")) {
+                return@submit "Trade $id already has a recorded review ($beforeState)."
+            }
+            val confirmation = (before?.deepCopy() ?: JsonObject()).apply {
                 addProperty("trade", id.toString())
                 addProperty("operator", operator)
                 addProperty("time", System.currentTimeMillis())
+                addProperty("state", "ACKNOWLEDGED")
             }
             writeReview(review, confirmation)
+            logAdmin(operator, id, "ACKNOWLEDGE", beforeState, "ACKNOWLEDGED", null, "SUCCEEDED", null)
             plugin.logger.info("Administrator $operator recorded a manual review of $id.")
             "Recorded the manual review of $id."
         }
@@ -192,14 +218,17 @@ class TradeJournal(private val plugin: QuickShop) {
                 return@submit "Trade $id is still active."
             }
             val review = reviewFile(id)
-            if (review.isFile || record.get("resolved")?.asBoolean == true) {
+            val previous = readReview(id)
+            // 管理者が決済結果を確認しただけの状態からは復旧できる。それ以外のレビューがあれば二重実行を防ぐ
+            if ((previous != null && previous.get("state")?.asString != "SETTLEMENT_CONFIRMED") ||
+                record.get("resolved")?.asBoolean == true) {
                 return@submit "Trade $id already has a resolution or a recovery intent. Inspect its record before taking action."
             }
             if (record.get("escrowHeld")?.asBoolean != true || record.get("itemsDelivered")?.asBoolean != false ||
                 record.get("inventoryOutcomeUnknown")?.asBoolean != false || record.get("pendingDeliveryIntent")?.asBoolean != false) {
                 return@submit "Trade $id has no confirmed undelivered escrow."
             }
-            val settlement = record.get("settlement")?.asString
+            val settlement = previous?.get("settlementOverride")?.asString ?: record.get("settlement")?.asString
             val compensation = record.get("compensation")?.asString
             val paid = when {
                 settlement == "SUCCEEDED" && compensation == "NONE" -> true
@@ -228,7 +257,7 @@ class TradeJournal(private val plugin: QuickShop) {
             val owner = UUID.fromString(record.get(accountKey).asString)
             val items = record.getAsJsonArray("escrow")?.map { it.asString }.orEmpty()
             if (items.isEmpty()) return@submit "Trade $id has no recoverable items."
-            val action = JsonObject().apply {
+            val action = (previous?.deepCopy() ?: JsonObject()).apply {
                 addProperty("trade", id.toString())
                 addProperty("operator", operator)
                 addProperty("time", System.currentTimeMillis())
@@ -241,14 +270,205 @@ class TradeJournal(private val plugin: QuickShop) {
             savePendingNow(owner, id, items, "administrator escrow recovery")
             action.addProperty("state", "ENQUEUED")
             writeReview(review, action)
+            logAdmin(operator, id, "RECOVER_ITEMS", null, "ENQUEUED", null, "SUCCEEDED", "items queued for $owner")
             plugin.logger.info("Administrator $operator recovered the escrow of $id for $owner.")
             "Queued ${items.size} item stacks for $owner from trade $id."
         }
 
     private fun hasCompletedReview(id: UUID): Boolean {
+        val review = readReview(id) ?: return false
+        // 旧形式（state 無し）の照合記録は照合済みとして扱う
+        val state = review.get("state")?.asString ?: return true
+        return state in JournalRecovery.COMPLETED_REVIEW_STATES
+    }
+
+    private fun readReview(id: UUID): JsonObject? {
         val review = reviewFile(id)
-        if (!review.isFile) return false
-        return JsonParser.parseString(Files.readString(review.toPath())).asJsonObject.get("state")?.asString != "PENDING"
+        if (!review.isFile) return null
+        return JsonParser.parseString(Files.readString(review.toPath())).asJsonObject
+    }
+
+    /** 管理操作の履歴を追記して書き出す（コンソールからの操作と自動復旧を含む） */
+    private fun logAdmin(operator: String, trade: UUID, action: String, before: String?, after: String?,
+                         amount: Double?, result: String, reason: String?) {
+        val entry = JsonObject().apply {
+            addProperty("time", System.currentTimeMillis())
+            addProperty("operator", operator)
+            addProperty("trade", trade.toString())
+            addProperty("action", action)
+            addProperty("before", before)
+            addProperty("after", after)
+            amount?.let { addProperty("amount", it) }
+            addProperty("result", result)
+            reason?.let { addProperty("reason", it) }
+        }
+        directory.mkdirs()
+        FileChannel.open(adminLog.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND).use { channel ->
+            channel.write(java.nio.ByteBuffer.wrap((gson.toJson(entry) + System.lineSeparator()).toByteArray(StandardCharsets.UTF_8)))
+            channel.force(false)
+        }
+    }
+
+    /**
+     * 返金の内容を表示し、確認トークンを発行する。トークンは取引 ID・計画の内容・実行者に結び付き、2 分で失効する。
+     */
+    internal fun refundPreview(id: UUID, operator: String): CompletableFuture<String> = submit("preview refund for $id") {
+        val record = lookupNow(id) ?: return@submit "No journal entry for $id."
+        if (record.get("closed")?.asBoolean != true && carried.containsKey(id.toString())) {
+            return@submit "Trade $id is still active."
+        }
+        val (plan, reason) = JournalRecovery.refundPlan(record, readReview(id),
+            org.maxgamer.quickshop.economy.EconomyIdentity.of(plugin.economy))
+        if (plan == null) return@submit reason ?: "Trade $id cannot be refunded."
+        val now = System.currentTimeMillis()
+        refundTokens.entries.removeIf { it.value.expiresAt < now }
+        val token = UUID.randomUUID().toString().substring(0, 8)
+        refundTokens[token] = RefundToken(id, operator, plan.fingerprint, now + TOKEN_LIFETIME_MILLIS)
+        logAdmin(operator, id, "REFUND_PREVIEW", readReview(id)?.get("state")?.asString, null, null, "PREVIEWED", null)
+        plan.describe() + "\nRun within 2 minutes to execute: quickshop tradestatus $id refund confirm $token"
+    }
+
+    /**
+     * 確認済みの返金を実行する。トークンの一致、計画の不変、二重実行が無いことを専用スレッドで確かめ、
+     * 実行意図を保存してから経済キューへ送る。結果不明になった返金は再実行できない。
+     */
+    internal fun refundConfirm(id: UUID, token: String, operator: String): CompletableFuture<String> =
+        submit("confirm refund for $id") {
+            val issued = refundTokens.remove(token)
+            if (issued == null || issued.trade != id || issued.operator != operator || issued.expiresAt < System.currentTimeMillis()) {
+                return@submit null to "The confirmation token is invalid, expired or belongs to another trade or operator. Preview again."
+            }
+            val record = lookupNow(id) ?: return@submit null to "No journal entry for $id."
+            val review = readReview(id)
+            val (plan, reason) = JournalRecovery.refundPlan(record, review,
+                org.maxgamer.quickshop.economy.EconomyIdentity.of(plugin.economy))
+            if (plan == null) return@submit null to (reason ?: "Trade $id cannot be refunded.")
+            if (plan.fingerprint != issued.fingerprint) {
+                return@submit null to "Trade $id changed after the preview. Preview it again."
+            }
+            val before = review?.get("state")?.asString
+            writeReview(reviewFile(id), (review?.deepCopy() ?: JsonObject()).apply {
+                addProperty("trade", id.toString())
+                addProperty("operator", operator)
+                addProperty("time", System.currentTimeMillis())
+                addProperty("state", "REFUND_PENDING")
+                addProperty("plan", plan.describe())
+            })
+            logAdmin(operator, id, "REFUND", before, "REFUND_PENDING", plan.steps.lastOrNull()?.amount, "STARTED", null)
+            plan to null
+        }.thenCompose { (plan, message) ->
+            if (plan == null) CompletableFuture.completedFuture(message ?: "Refund was not started.")
+            else JournalRecovery.execute(plugin, plan).thenCompose { (outcome, detail) ->
+                finishMoneyAction(id, operator, "REFUND", plan, outcome, detail, "REFUNDED", "REFUND_FAILED", "REFUND_UNKNOWN")
+            }
+        }
+
+    /** 入出金の結果をレビュー状態と履歴に保存する */
+    private fun finishMoneyAction(id: UUID, operator: String, action: String, plan: MoneyPlan, outcome: MoneyOutcome,
+                                  detail: String, succeeded: String, failed: String, unknown: String): CompletableFuture<String> =
+        submit("record $action result for $id") {
+            val state = when (outcome) {
+                MoneyOutcome.SUCCEEDED -> succeeded
+                MoneyOutcome.FAILED -> failed
+                MoneyOutcome.UNKNOWN -> unknown
+            }
+            val review = readReview(id)
+            writeReview(reviewFile(id), (review?.deepCopy() ?: JsonObject()).apply {
+                addProperty("trade", id.toString())
+                addProperty("state", state)
+                addProperty("time", System.currentTimeMillis())
+                addProperty("result", detail)
+            })
+            logAdmin(operator, id, action, review?.get("state")?.asString, state, plan.steps.lastOrNull()?.amount, outcome.name, detail)
+            if (outcome != MoneyOutcome.SUCCEEDED) {
+                plugin.logger.severe("$action for $id finished as $outcome: $detail")
+            }
+            "$action for $id: $outcome. $detail"
+        }
+
+    /**
+     * 管理者が経済サービスの記録で確かめた決済結果を登録する。以後の区分と返金の判定はこの結果を使う。
+     * 取引の記録そのものは変更しない。
+     */
+    internal fun confirmSettlement(id: UUID, succeeded: Boolean, operator: String): CompletableFuture<String> =
+        submit("confirm settlement of $id") {
+            val record = lookupNow(id) ?: return@submit "No journal entry for $id."
+            if (record.get("closed")?.asBoolean != true && carried.containsKey(id.toString())) {
+                return@submit "Trade $id is still active."
+            }
+            val review = readReview(id)
+            val before = review?.get("state")?.asString
+            if (before != null && before != "SETTLEMENT_CONFIRMED") {
+                return@submit "Trade $id already has a recorded action ($before)."
+            }
+            val outcome = if (succeeded) "SUCCEEDED" else "FAILED"
+            writeReview(reviewFile(id), (review?.deepCopy() ?: JsonObject()).apply {
+                addProperty("trade", id.toString())
+                addProperty("operator", operator)
+                addProperty("time", System.currentTimeMillis())
+                addProperty("state", "SETTLEMENT_CONFIRMED")
+                addProperty("settlementOverride", outcome)
+            })
+            logAdmin(operator, id, "CONFIRM_SETTLEMENT", before, "SETTLEMENT_CONFIRMED", null, outcome, null)
+            "Recorded that the payment of $id $outcome according to the economy service."
+        }
+
+    /**
+     * 経済サービスの準備後に呼ぶ。隔離済みの記録を区分し、副作用の無いものを閉じ、自動で戻せる入出金を実行する。
+     * 同じ取引を何度処理しても、レビュー状態により二度目は実行しない。
+     */
+    internal fun startupRecovery(): CompletableFuture<String> = submit("classify unresolved journal entries") {
+        val economy = org.maxgamer.quickshop.economy.EconomyIdentity.of(plugin.economy)
+        val latest = LinkedHashMap<String, JsonObject>()
+        for (journal in archivedJournals()) {
+            Files.lines(journal.toPath(), StandardCharsets.UTF_8).use { lines ->
+                lines.map(::parseRecord).forEach { entry ->
+                    if (entry != null && (latest[entry.first]?.time() ?: 0L) <= entry.second.time()) latest[entry.first] = entry.second
+                }
+            }
+        }
+        val counts = java.util.EnumMap<RecoveryCategory, Int>(RecoveryCategory::class.java)
+        val plans = ArrayList<MoneyPlan>()
+        for ((key, record) in latest) {
+            val id = runCatching { UUID.fromString(key) }.getOrNull() ?: continue
+            if (carried.containsKey(key)) continue
+            val review = readReview(id)
+            val category = JournalRecovery.classify(record, review, economy)
+            counts.merge(category, 1, Int::plus)
+            when (category) {
+                RecoveryCategory.NO_SIDE_EFFECT -> {
+                    writeReview(reviewFile(id), JsonObject().apply {
+                        addProperty("trade", id.toString())
+                        addProperty("operator", AUTO_OPERATOR)
+                        addProperty("time", System.currentTimeMillis())
+                        addProperty("state", "AUTO_CLOSED")
+                        addProperty("result", "no item or payment side effect was recorded")
+                    })
+                    logAdmin(AUTO_OPERATOR, id, "AUTO_CLOSE", null, "AUTO_CLOSED", null, "SUCCEEDED", null)
+                }
+                RecoveryCategory.AUTO_RECOVERABLE -> {
+                    val plan = JournalRecovery.automaticPlan(record, review, economy) ?: continue
+                    writeReview(reviewFile(id), JsonObject().apply {
+                        addProperty("trade", id.toString())
+                        addProperty("operator", AUTO_OPERATOR)
+                        addProperty("time", System.currentTimeMillis())
+                        addProperty("state", "AUTO_RECOVERY_PENDING")
+                        addProperty("plan", plan.describe())
+                    })
+                    logAdmin(AUTO_OPERATOR, id, "AUTO_RECOVER", null, "AUTO_RECOVERY_PENDING", plan.steps.lastOrNull()?.amount, "STARTED", null)
+                    plans += plan
+                }
+                else -> Unit
+            }
+        }
+        for (plan in plans) {
+            JournalRecovery.execute(plugin, plan).thenCompose { (outcome, detail) ->
+                finishMoneyAction(plan.tradeId, AUTO_OPERATOR, "AUTO_RECOVER", plan, outcome, detail,
+                    "AUTO_RECOVERED", "AUTO_RECOVERY_FAILED", "AUTO_RECOVERY_UNKNOWN")
+            }
+        }
+        if (counts.isEmpty()) "No unresolved journal entries."
+        else "Journal recovery: " + counts.entries.joinToString(", ") { "${it.key}=${it.value}" }
     }
 
     private fun writeReview(review: File, action: JsonObject) {
@@ -311,6 +531,7 @@ class TradeJournal(private val plugin: QuickShop) {
         completeRecord.addProperty("itemsDelivered", true)
         completeRecord.addProperty("pendingDeliveryIntent", false)
         completeRecord.addProperty("escrowHeld", false)
+        completeRecord.addProperty("goodsTo", if (owner == session.trader) GoodsDestination.TRADER.name else GoodsDestination.SHOP.name)
         completeRecord.addProperty("resolved", !session.needsAttention)
         execute("persist shutdown delivery for trade ${session.id}") {
             // 異常終了で二つのファイルの一方だけが残った場合も、再配布の根拠にはしない。
@@ -597,5 +818,7 @@ class TradeJournal(private val plugin: QuickShop) {
 
     private companion object {
         const val ROTATE_BYTES = 8L * 1024 * 1024
+        const val TOKEN_LIFETIME_MILLIS = 120_000L
+        const val AUTO_OPERATOR = "QuickShop startup recovery"
     }
 }

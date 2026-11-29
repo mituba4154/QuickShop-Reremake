@@ -55,6 +55,7 @@ import org.maxgamer.quickshop.api.shop.ShopAction
 import org.maxgamer.quickshop.api.shop.ShopChunk
 import org.maxgamer.quickshop.api.shop.ShopManager
 import org.maxgamer.quickshop.api.shop.ShopType
+import org.maxgamer.quickshop.economy.EconomyIdentity
 import org.maxgamer.quickshop.economy.Trader
 import org.maxgamer.quickshop.integration.SimpleIntegrationManager
 import org.maxgamer.quickshop.localization.LocalizedMessagePair
@@ -785,10 +786,15 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         val operationId = UUID.randomUUID()
         val worldName = world.name
         val started = AtomicBoolean()
+        // 徴収に使う経済サービスと、徴収後の決済内容（復旧時に同じサービス・口座へ戻すため）
+        val economyIdentity = EconomyIdentity.of(economy)
+        var payment: JsonObject? = null
         fun record(status: String, resolved: Boolean): CompletableFuture<Unit> = journal.recordDurably(JsonObject().apply {
             addProperty("id", operationId.toString())
             addProperty("time", System.currentTimeMillis())
             addProperty("kind", "SHOP_CREATION_FEE")
+            economyIdentity?.let { add("economy", it.toJson()) }
+            payment?.let { add("payment", it.deepCopy()) }
             addProperty("settlement", status)
             addProperty("trader", playerId.toString())
             addProperty("world", worldName)
@@ -817,6 +823,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             }
         }.whenComplete { result, failure ->
             val transaction = result?.first
+            if (transaction != null) payment = transaction.toJournal()
             val charged = failure == null && result?.second == true
             val fee = if (charged && transaction != null) CreationFee(transaction, ::record) else null
             val unresolved = (started.get() && failure != null) || transaction?.hasUnreconciledFailure == true
