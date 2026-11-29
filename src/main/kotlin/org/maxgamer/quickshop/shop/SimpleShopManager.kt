@@ -990,6 +990,22 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     internal fun paysOwner(shop: Shop): Boolean =
         !shop.isUnlimited || plugin.config.getBoolean("shop.pay-unlimited-shop-owners")
 
+    internal fun tradeBalance(eco: AbstractEconomy, trader: UUID, shop: Shop): CompletableFuture<Double> {
+        val payer = if (shop.isSelling) trader else if (paysOwner(shop)) shop.owner else null
+        if (shop.price == 0.0 || payer == null || (shop.isSelling && plugin.config.getBoolean("shop.allow-economy-loan"))) {
+            return CompletableFuture.completedFuture(Double.POSITIVE_INFINITY)
+        }
+        val world = shop.location.world
+        val currency = shop.currency
+        return plugin.economyDispatcher.submit(eco, "quote for shop trade") { eco.getBalance(payer, world, currency) }
+    }
+
+    internal fun affordableTradeAmount(price: Double, balance: Double): Int = when {
+        !price.isFinite() || price < 0.0 || balance.isNaN() -> 0
+        price == 0.0 -> Int.MAX_VALUE
+        else -> floor(balance / price).toInt().coerceAtLeast(0)
+    }
+
     internal fun notifyStaff(shop: Shop, message: LocalizedMessagePair) {
         val container = ShopTransactionMessageContainer.ofLocalizedMessageWithItem(message, Util.serialize(shop.item), null)
         MsgUtil.send(shop, shop.owner, container)
@@ -1140,11 +1156,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
                 plugin.text().of(playerId, "shop-has-changed").send()
                 return@atLocation
             }
-            val shopSide = if (buying) Util.countSpace((shop as? ContainerShop)?.inventory, shop) else shop.remainingStock
-            val world = location.world
-            val currency = shop.currency
-            val account = if (buying) shop.owner else playerId
-            plugin.economyDispatcher.submit(eco, "balance for trading all items") { eco.getBalance(account, world, currency) }
+            val shopSide = if (buying) shop.remainingSpace else shop.remainingStock
+            tradeBalance(eco, playerId, shop)
                 .whenComplete { balance, failure ->
                     if (failure != null || balance == null) {
                         plugin.text().of(playerId, "purchase-failed").send()
@@ -1186,13 +1199,8 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     private fun amountToSellAll(p: Player, shop: Shop, shopHaveSpaces: Int, ownerBalance: Double): Int? {
         val invHaveItems = Util.countItems(p.inventory, shop)
         val world = shop.location.world
-        val ownerCanAfford = if (shop.price != 0.0) (ownerBalance / shop.price).toInt() else Int.MAX_VALUE
-        val amount = if (shop.isAlwaysCountingContainer || !shop.isUnlimited) {
-            minOf(shopHaveSpaces, invHaveItems, ownerCanAfford)
-        } else {
-            // 無制限ショップでも所有者へ支払う設定なら、所有者の残高で上限を決める
-            if (plugin.config.getBoolean("shop.pay-unlimited-shop-owners")) minOf(invHaveItems, ownerCanAfford) else invHaveItems
-        }
+        val ownerCanAfford = affordableTradeAmount(shop.price, ownerBalance)
+        val amount = minOf(shopHaveSpaces.takeUnless { it == -1 } ?: Int.MAX_VALUE, invHaveItems, ownerCanAfford)
         if (amount >= 1) return amount
         when {
             shopHaveSpaces == 0 -> plugin.text().of(p, "shop-has-no-space", shopHaveSpaces.toString(),
@@ -1208,15 +1216,12 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
     /** 販売ショップから「全部」買う場合の数量。買えない場合は理由を通知して null（プレイヤーのスレッドで呼ぶ） */
     private fun amountToBuyAll(p: Player, shop: Shop, shopHaveItems: Int, balance: Double): Int? {
         val invHaveSpaces = Util.countSpace(p.inventory, shop)
-        val counted = shop.isAlwaysCountingContainer || !shop.isUnlimited
-        // 無制限ショップは在庫ではなく空きスロットだけで決める
-        var amount = if (counted) minOf(shopHaveItems, invHaveSpaces) else invHaveSpaces
         val price = shop.price
         val world = shop.location.world
-        amount = minOf(amount, floor(balance / price).toInt())
+        val amount = minOf(shopHaveItems.takeUnless { it == -1 } ?: Int.MAX_VALUE, invHaveSpaces, affordableTradeAmount(price, balance))
         if (amount >= 1) return amount
         when {
-            counted && shopHaveItems < 1 -> plugin.text().of(p, "shop-stock-too-low", shopHaveItems.toString(),
+            shopHaveItems == 0 -> plugin.text().of(p, "shop-stock-too-low", shopHaveItems.toString(),
                 MsgUtil.getTranslateText(shop.item)).send()
             invHaveSpaces <= 0 -> plugin.text().of(p, "not-enough-space", invHaveSpaces.toString()).send()
             else -> plugin.text().of(p, "you-cant-afford-to-buy", format(price, world, shop.currency).orEmpty(),

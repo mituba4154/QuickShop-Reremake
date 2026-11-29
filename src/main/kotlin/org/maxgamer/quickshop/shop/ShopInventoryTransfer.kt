@@ -110,15 +110,59 @@ internal object ShopInventoryTransfer {
         private val after: Array<ItemStack?>,
         val items: List<ItemStack>
     ) {
+        private val changedSlots = before.indices.filter { before[it] != after[it] }
+
         fun apply(inventory: Inventory): Boolean {
-            if (!snapshot(inventory).contentEquals(before)) return false
+            val current = snapshot(inventory)
+            if (current.size != before.size || changedSlots.any { current[it] != before[it] }) return false
+            for (slot in changedSlots) current[slot] = after[slot]?.clone()
             try {
-                inventory.storageContents = after
+                inventory.storageContents = current
             } catch (failure: RuntimeException) {
                 throw OutcomeUnknown("Could not confirm that the reservation changed the inventory", failure)
             }
             return true
         }
+    }
+
+    /** 決済前に、実物のスタックをすべて受け取れるか、インベントリを変更せずに確認する。 */
+    fun canPut(inventory: Inventory, items: List<ItemStack>): Boolean = planPut(inventory, items) != null
+
+    private fun planPut(inventory: Inventory, items: List<ItemStack>): Array<ItemStack?>? {
+        val slots = snapshot(inventory)
+        val inventoryLimit = inventory.maxStackSize
+        for (item in items) {
+            val limit = minOf(inventoryLimit, item.maxStackSize)
+            var remaining = item.amount
+            if (limit <= 0 || remaining <= 0 || item.type.isAir) return null
+            for (stack in slots) {
+                if (stack == null || !stack.isSimilar(item)) continue
+                val moved = minOf(remaining, (limit - stack.amount).coerceAtLeast(0))
+                stack.amount += moved
+                remaining -= moved
+                if (remaining == 0) break
+            }
+            for (slot in slots.indices) {
+                if (remaining == 0) break
+                if (slots[slot]?.type?.isAir == false) continue
+                val moved = minOf(remaining, limit)
+                slots[slot] = item.clone().apply { amount = moved }
+                remaining -= moved
+            }
+            if (remaining != 0) return null
+        }
+        return slots
+    }
+
+    /** 事前確認と同じ積み方で、現在の空きを使って全品を一度に入れる。 */
+    fun deliver(inventory: Inventory, items: List<ItemStack>): Boolean {
+        val contents = planPut(inventory, items) ?: return false
+        try {
+            inventory.storageContents = contents
+        } catch (failure: RuntimeException) {
+            throw OutcomeUnknown("Could not confirm the final inventory write", failure)
+        }
+        return true
     }
 
     /**

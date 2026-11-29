@@ -124,7 +124,7 @@ open class EconomyTransaction(
         @Suppress("SENSELESS_COMPARISON")
         tryingFixBalanceInsufficient = QuickShop.getInstance() != null &&
             QuickShop.getInstance().config.getBoolean("trying-fix-banlance-insuffient")
-        if (tryingFixBalanceInsufficient) {
+        if (tryingFixBalanceInsufficient && amount != 0.0) {
             //Fetch some stupid plugin caching
             refreshProviderCache()
         }
@@ -161,7 +161,7 @@ open class EconomyTransaction(
      */
     open fun commit(): Boolean = commit(object : TransactionCallback {
         override fun onSuccess(economyTransaction: EconomyTransaction) {
-            if (tryingFixBalanceInsufficient) {
+            if (tryingFixBalanceInsufficient && amount != 0.0) {
                 //Fetch some stupid plugin caching
                 refreshProviderCache()
             }
@@ -203,6 +203,7 @@ open class EconomyTransaction(
     }
 
     private fun commitLocked(): CommitOutcome {
+        if (amount == 0.0) return CommitOutcome.SUCCESS
         var taxFailed = false
         try {
             checkVaultProvider()
@@ -219,7 +220,7 @@ open class EconomyTransaction(
                 return CommitOutcome.FAILED
             }
             steps = TransactionSteps.DEPOSIT
-            if (to != null && !core.deposit(to, actualAmount, world, currency)) {
+            if (to != null && actualAmount > 0.0 && !core.deposit(to, actualAmount, world, currency)) {
                 lastError = "Failed to deposit $actualAmount to player $to account. LastError: ${core.lastError}"
                 return CommitOutcome.FAILED
             }
@@ -254,7 +255,7 @@ open class EconomyTransaction(
     @Synchronized
     open fun rollback(continueWhenFailed: Boolean): MutableList<RollbackSteps> {
         val rollbackSteps = ArrayList<RollbackSteps>(3)
-        if (outcomeUnknown || steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
+        if (amount == 0.0 || outcomeUnknown || steps == TransactionSteps.WAIT || steps == TransactionSteps.CHECK || steps == TransactionSteps.WITHDRAW) {
             return rollbackSteps
         }
         rollbackLocked(continueWhenFailed, rollbackSteps)
@@ -276,7 +277,7 @@ open class EconomyTransaction(
     }
 
     private fun depositNeedsReclaim(): Boolean =
-        (steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null
+        (steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && actualAmount > 0.0
 
     private fun rollbackLocked(continueWhenFailed: Boolean, rollbackSteps: MutableList<RollbackSteps>) {
         val taxAccount = taxer
@@ -334,11 +335,12 @@ open class EconomyTransaction(
         if (steps != TransactionSteps.DONE) {
             return false
         }
+        if (amount == 0.0) return true
         // 受け取り側（税・入金先）から取り戻せなかったら、支払った側へは返さずに止める。
         // 続けて返金すると、受け取り側が既に使った分だけ通貨が増える（取り消しの失敗を通貨の複製にしない）。
         // 止めた時点の状態は withdrawalRefunded などで分かり、呼び出し側は支払った側に品物を渡す。
         rollback(false)
-        return (from == null || withdrawalRefunded) && (to == null || depositReclaimed) && (!taxDeposited || taxReclaimed)
+        return (from == null || withdrawalRefunded) && (!depositNeedsReclaim() || depositReclaimed) && (!taxDeposited || taxReclaimed)
     }
 
     /**

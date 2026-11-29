@@ -40,7 +40,6 @@ import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
-import org.bukkit.inventory.Inventory
 import org.bukkit.util.BlockIterator
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.event.PlayerShopClickEvent
@@ -60,8 +59,6 @@ import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlin.math.floor
-import kotlin.math.min
 
 class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
     private val adventureClicks: Cache<UUID, Boolean> = CacheBuilder.newBuilder()
@@ -261,6 +258,7 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         }
         playClickSound(p)
         val economy = plugin.economy ?: return
+        val manager = plugin.shopManager as SimpleShopManager
         val shopLocation = shop.location.clone()
         val playerId = p.uniqueId
         OwnerThreads.atLocation(plugin, shopLocation, {
@@ -269,10 +267,7 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             shop.setSignText()
             val selling = shop.isSelling
             val available = if (selling) shop.remainingStock else shop.remainingSpace
-            val account = if (selling) playerId else shop.owner
-            val currency = shop.currency
-            val world = shopLocation.world
-            plugin.economyDispatcher.submit(economy, "balance for the trade menu") { economy.getBalance(account, world, currency) }
+            manager.tradeBalance(economy, playerId, shop)
                 .whenComplete { balance, failure ->
                     if (failure != null || balance == null) {
                         plugin.text().of(playerId, "purchase-failed").send()
@@ -286,51 +281,16 @@ class PlayerListener(plugin: QuickShop) : AbstractQSListener(plugin) {
     /** プレイヤーのスレッドで取引画面を開く。[available] はショップのスレッドで数えた在庫または空き */
     private fun openTradeMenu(p: Player, shop: Shop, available: Int, balance: Double) {
         val price = shop.price
-        val maximum = if (shop.isSelling) {
-            getPlayerCanBuy(shop, balance, price, p.inventory, available)
-        } else {
-            getPlayerCanSell(shop, balance, price, p.inventory, available)
-        }
+        val manager = plugin.shopManager as SimpleShopManager
+        val playerCapacity = if (shop.isSelling) Util.countSpace(p.inventory, shop) else Util.countItems(p.inventory, shop)
+        val maximum = minOf(available.takeUnless { it == -1 } ?: Int.MAX_VALUE, playerCapacity,
+            manager.affordableTradeAmount(price, balance))
         val actions = plugin.shopManager.actions
         val info: Info = SimpleInfo(shop.location, ShopAction.BUY, null, null, shop, false)
         actions[p.uniqueId] = info
-        val manager = plugin.shopManager as SimpleShopManager
         plugin.shopInventory.openTrade(p, shop, manager.format(price, shop), maximum, available,
             { amount -> manager.handleActionInput(p, info, amount) },
             { actions.remove(p.uniqueId, info) })
-    }
-
-    private fun getPlayerCanBuy(shop: Shop, traderBalance: Double, price: Double, playerInventory: Inventory, remainingStock: Int): Int {
-        val isContainerCountingNeeded = shop.isUnlimited && !shop.isAlwaysCountingContainer
-        val space = Util.countSpace(playerInventory, shop)
-        if (shop.isFreeShop) { // Free shop
-            return if (isContainerCountingNeeded) space else min(remainingStock, space)
-        }
-        var itemAmount = min(space, floor(traderBalance / price).toInt())
-        if (!isContainerCountingNeeded) {
-            itemAmount = min(itemAmount, remainingStock)
-        }
-        return itemAmount.coerceAtLeast(0)
-    }
-
-    private fun getPlayerCanSell(shop: Shop, ownerBalance: Double, price: Double, playerInventory: Inventory, remainingSpace: Int): Int {
-        val isContainerCountingNeeded = shop.isUnlimited && !shop.isAlwaysCountingContainer
-        var items = Util.countItems(playerInventory, shop)
-        if (shop.isFreeShop) {
-            return if (isContainerCountingNeeded) items else min(remainingSpace, items)
-        }
-        val ownerCanAfford = (ownerBalance / price).toInt()
-        if (!isContainerCountingNeeded) {
-            // Amount check player amount and shop empty slot
-            items = min(items, remainingSpace)
-            // Amount check player selling item total cost and the shop owner's balance
-            items = min(items, ownerCanAfford)
-        } else if (plugin.config.getBoolean("shop.pay-unlimited-shop-owners")) {
-            // even if the shop is unlimited, the config option pay-unlimited-shop-owners is set to true,
-            // the unlimited shop owner should have enough money.
-            items = min(items, ownerCanAfford)
-        }
-        return items.coerceAtLeast(0)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -221,13 +221,36 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     } else {
                         session.escrowHeld = true
                         refreshSigns(shop)
-                        settle(session)
+                        checkDestination(session)
                     }
                 }, { fail(session, "the shop region is unavailable before reservation") })
             }
             return
         }
-        settle(session)
+        checkDestination(session)
+    }
+
+    private fun checkDestination(session: TradeSession) {
+        if (session.legacyTransfer) {
+            settle(session)
+        } else if (session.kind == TradeKind.PLAYER_BUYS) {
+            onTraderSide(session, { inventory ->
+                if (ShopInventoryTransfer.canPut(inventory, itemsForTrader(session))) {
+                    settle(session)
+                } else {
+                    returnEscrowAndFail(session, "the trader cannot fit the reserved items", "purchase-failed")
+                }
+            }, { returnEscrowAndFail(session, "the trader is unavailable before payment", "purchase-failed") })
+        } else if (session.snapshot.virtualStock) {
+            settle(session)
+        } else {
+            val chest = (session.shop as ContainerShop).inventory
+            if (chest != null && ShopInventoryTransfer.canPut(chest, session.escrow)) {
+                settle(session)
+            } else {
+                returnEscrowAndFail(session, "the shop cannot fit the reserved items", "purchase-failed")
+            }
+        }
     }
 
     /** 経済段: 決済。結果は経済キューのスレッドで返るので、続きは所有スレッドへ回す */
@@ -241,6 +264,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 val problem = shopProblem(session)
                 if (problem != null) {
                     returnEscrowAndFail(session, "shop changed before payment: $problem", problem)
+                    return@onShop
+                }
+                if (session.total == 0.0) {
+                    onSettled(session, commitOnQueue(session), null)
                     return@onShop
                 }
                 val future = plugin.economyDispatcher.submit(session.economy, "trade ${session.id}") { commitOnQueue(session) }
@@ -353,7 +380,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             onShop(session, { legacyTransfer(session) }, { compensate(session, "the shop region is unavailable") })
             return
         }
-        if (!ShopInventoryTransfer.put(inventory, itemsForTrader(session), plugin.logger)) {
+        if (!ShopInventoryTransfer.deliver(inventory, itemsForTrader(session))) {
             compensate(session, "the trader inventory is full")
             return
         }
@@ -390,7 +417,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         val shop = session.shop as ContainerShop
         if (!session.snapshot.virtualStock) {
             val chest = shop.inventory
-            if (chest == null || !ShopInventoryTransfer.put(chest, session.escrow, plugin.logger)) {
+            if (chest == null || !ShopInventoryTransfer.deliver(chest, session.escrow)) {
                 compensate(session, "the shop has no space for the items")
                 return
             }
@@ -474,7 +501,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
     /** 決済を取り消してから預かりを戻す。取り消せなかった場合は支払った側に品物が渡るよう振り分ける */
     private fun compensate(session: TradeSession, reason: String) {
         val transaction = session.transaction
-        if (transaction == null) {
+        if (transaction == null || session.total == 0.0) {
             returnEscrowAndFail(session, reason, "purchase-failed")
             return
         }
