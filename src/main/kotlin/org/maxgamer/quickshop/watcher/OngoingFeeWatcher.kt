@@ -78,14 +78,18 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
             val shop = pending.pollFirst() ?: break
             val location = shop.location.clone()
             if (!location.isWorldLoaded || shop.isDeleted) continue
-            inFlight.incrementAndGet()
             sent++
-            Bukkit.getRegionScheduler().execute(plugin, location) {
-                if (!shop.isDeleted && (!shop.isUnlimited || !ignoreUnlimited)) {
-                    charge(shop, location, cost, allowLoan)
-                } else {
-                    inFlight.decrementAndGet()
+            try {
+                // 実行中の件数はタスクが始まってから数える（Folia で未ロードのリージョンへ予約したタスクは、
+                // そのチャンクが読み込まれるまで実行されないことがあり、予約時に数えると上限が埋まったままになる）
+                Bukkit.getRegionScheduler().execute(plugin, location) {
+                    if (!shop.isDeleted && (!shop.isUnlimited || !ignoreUnlimited)) {
+                        inFlight.incrementAndGet()
+                        charge(shop, location, cost, allowLoan)
+                    }
                 }
+            } catch (failure: RuntimeException) {
+                warnings.sendWarn("Could not schedule the ongoing fee for the shop at $location: $failure")
             }
         }
         if (pending.isEmpty()) {
