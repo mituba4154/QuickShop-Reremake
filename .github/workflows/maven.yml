@@ -34,6 +34,12 @@ jobs:
           from zipfile import ZipFile
           with ZipFile("target/QuickShop.jar") as jar:
               descriptor = jar.read("plugin.yml").decode()
+              if not jar.read("LICENSE").startswith(open("LICENSE", "rb").read()):
+                  raise SystemExit("QuickShop.jar is missing the project license.")
+              for entry in jar.namelist():
+                  if entry.startswith("org/maxgamer/quickshop/") and "/shade/" not in entry and entry.endswith(".class"):
+                      if int.from_bytes(jar.read(entry)[6:8], "big") != 61:
+                          raise SystemExit(f"Expected Java 17 bytecode: {entry}")
               if any(entry.startswith("org/mituba01/negilib/") for entry in jar.namelist()):
                   raise SystemExit("QuickShop.jar bundles NegiLib classes.")
           dependencies = {}
