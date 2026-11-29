@@ -219,7 +219,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     fun callIntegrationsCanCreate(player: Player, location: Location): Result {
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
-            if (!integratedPlugin.canCreateShopHere(player, location)) {
+            if (!checked(integratedPlugin, "create") { integratedPlugin.canCreateShopHere(player, location) }) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)
                 return Result(integratedPlugin.name)
             }
@@ -227,11 +227,27 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
         return Result.SUCCESS
     }
 
+    /**
+     * 保護判定を 1 件実行する。例外・クラスの解決失敗は「判定できない」とみなし、保護されていない扱いにせず拒否する。
+     * 判定結果はキャッシュせず、操作のたびに呼び出す。
+     */
+    private inline fun checked(integration: IntegratedPlugin, action: String, check: () -> Boolean): Boolean = try {
+        check()
+    } catch (failure: RuntimeException) {
+        plugin.logger.log(java.util.logging.Level.WARNING,
+            "The ${integration.name} protection check failed while checking whether a shop can $action here; denying the action.", failure)
+        false
+    } catch (failure: LinkageError) {
+        plugin.logger.log(java.util.logging.Level.WARNING,
+            "The ${integration.name} protection API is unavailable; denying the shop $action action.", failure)
+        false
+    }
+
     fun callIntegrationsCanTrade(player: Player, location: Location): Result {
         plugin.permissionChecker.unavailableFoliaProtection()?.let { return Result(it) }
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
-            if (!integratedPlugin.canTradeShopHere(player, location)) {
+            if (!checked(integratedPlugin, "trade") { integratedPlugin.canTradeShopHere(player, location) }) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)
                 return Result(integratedPlugin.name)
             }

@@ -115,8 +115,18 @@ class PermissionChecker(private val plugin: QuickShop) : Reloadable {
 
         val lwcPlugin = plugin.lwcPlugin
         if (lwcPlugin != null) {
-            val protection = (lwcPlugin as LWCPlugin).lwc?.findProtection(block.location)
-            if (protection != null && !protection.isOwner(player)) {
+            // 判定できない（例外・API の解決失敗）場合は保護されていない扱いにせず拒否する
+            val denied = try {
+                val protection = (lwcPlugin as LWCPlugin).lwc?.findProtection(block.location)
+                protection != null && !protection.isOwner(player)
+            } catch (failure: RuntimeException) {
+                plugin.logger.log(java.util.logging.Level.WARNING, "The LWC protection check failed; denying access.", failure)
+                true
+            } catch (failure: LinkageError) {
+                plugin.logger.log(java.util.logging.Level.WARNING, "The LWC protection API is unavailable; denying access.", failure)
+                true
+            }
+            if (denied) {
                 Util.debugLog("LWC reporting player no permission to access this block.")
                 return CheckResult("LWC")
             }
