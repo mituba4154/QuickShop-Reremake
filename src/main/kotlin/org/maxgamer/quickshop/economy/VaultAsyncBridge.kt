@@ -11,6 +11,9 @@ import java.math.BigDecimal
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -20,6 +23,8 @@ internal class VaultAsyncBridge private constructor(
     api: Class<*>,
     private val provider: Any
 ) {
+    private val unresolved = AtomicReference<CompletableFuture<*>?>()
+    val canAccept: Boolean get() = unresolved.get() == null
     private val hasAccountMethod = api.getMethod("hasAccount", UUID::class.java)
     private val createAccountMethod = api.getMethod("createAccount", UUID::class.java, String::class.java, Boolean::class.javaPrimitiveType)
     private val balanceMethod = api.getMethod("balance", String::class.java, UUID::class.java)
@@ -29,25 +34,47 @@ internal class VaultAsyncBridge private constructor(
         .getMethod("transactionSuccess")
 
     fun isCurrent(services: ServicesManager): Boolean =
-        registration.plugin.isEnabled && services.getRegistration(registration.service)?.provider === registration.provider
+        registration.plugin.isEnabled && services.getRegistrations(registration.service).any { it === registration }
 
     fun ensureAccount(account: UUID, accountName: String): Boolean {
         check(!Bukkit.isPrimaryThread()) { "VaultUnlocked futures must be awaited off the tick thread" }
-        if ((hasAccountMethod.invoke(provider, account) as CompletableFuture<*>).get() == true) return true
-        return (createAccountMethod.invoke(provider, account, accountName, true) as CompletableFuture<*>).get() == true
+        if (await(hasAccountMethod.invoke(provider, account)) == true) return true
+        return await(createAccountMethod.invoke(provider, account, accountName, true)) == true
     }
 
     fun balance(pluginName: String, account: UUID): Double {
         check(!Bukkit.isPrimaryThread()) { "VaultUnlocked futures must be awaited off the tick thread" }
-        val balance = (balanceMethod.invoke(provider, pluginName, account) as CompletableFuture<*>).get()
-        return (balance as BigDecimal).toDouble()
+        val balance = await(balanceMethod.invoke(provider, pluginName, account))
+        return requireNotNull(balance as? BigDecimal) { "VaultUnlocked returned an invalid balance" }.toDouble()
     }
 
     fun changeBalance(pluginName: String, account: UUID, amount: Double, deposit: Boolean): Boolean {
         check(!Bukkit.isPrimaryThread()) { "VaultUnlocked futures must be awaited off the tick thread" }
         val method = if (deposit) depositMethod else withdrawMethod
-        val response = (method.invoke(provider, pluginName, account, BigDecimal.valueOf(amount)) as CompletableFuture<*>).get()
-        return transactionSuccess.invoke(response) as Boolean
+        val response = requireNotNull(await(method.invoke(provider, pluginName, account, BigDecimal.valueOf(amount)))) {
+            "VaultUnlocked returned no transaction response"
+        }
+        return transactionSuccess.invoke(response) == true
+    }
+
+    private fun await(value: Any?): Any? {
+        val future = requireNotNull(value as? CompletableFuture<*>) { "VaultUnlocked returned no future" }
+        try {
+            return future.get(30, TimeUnit.SECONDS)
+        } catch (failure: TimeoutException) {
+            suspendAdmission(future)
+            throw failure
+        } catch (failure: InterruptedException) {
+            suspendAdmission(future)
+            Thread.currentThread().interrupt()
+            throw failure
+        }
+    }
+
+    private fun suspendAdmission(future: CompletableFuture<*>) {
+        unresolved.set(future)
+        // タイムアウトは決済のキャンセルではない。同じプロバイダーへの新規受付は実際の完了まで止める。
+        future.whenComplete { _, _ -> unresolved.compareAndSet(future, null) }
     }
 
     companion object {
@@ -56,13 +83,13 @@ internal class VaultAsyncBridge private constructor(
 
         fun select(services: ServicesManager, legacy: RegisteredServiceProvider<Economy>, logger: Logger): VaultAsyncBridge? {
             val type = services.knownServices.firstOrNull { it.name == ECONOMY } ?: return null
-            val registration = services.getRegistration(type) ?: return null
-            if (registration.plugin !== legacy.plugin || !registration.plugin.isEnabled) return null
             return try {
-                // 別プラグインの Vault 2 サービスへ、従来の Vault の入出金を移動させない。
+                val name = type.getMethod("getName")
+                val registration = services.getRegistrations(type).firstOrNull {
+                    it.plugin === legacy.plugin && it.plugin.isEnabled && name.invoke(it.provider) == legacy.provider.name
+                } ?: return null
                 val modern = registration.provider
-                if (type.getMethod("getName").invoke(modern) != legacy.provider.name ||
-                    type.getMethod("supportsAsync").invoke(modern) != true) return null
+                if (type.getMethod("supportsAsync").invoke(modern) != true) return null
                 val provider = (type.getMethod("async").invoke(modern) as? Optional<*>)?.orElse(null) ?: return null
                 val api = type.classLoader.loadClass(ASYNC_ECONOMY)
                 if (!api.isInstance(provider)) return null

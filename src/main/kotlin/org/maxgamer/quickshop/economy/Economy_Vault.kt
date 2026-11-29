@@ -35,6 +35,7 @@ import org.maxgamer.quickshop.util.economyformatter.BuiltInEconomyFormatter
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import java.util.UUID
+import java.util.concurrent.RejectedExecutionException
 import java.util.logging.Level
 
 @Suppress("ClassName")
@@ -49,6 +50,7 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     @Volatile
     private var binding: ProviderBinding? = null
     private val economyJob = ThreadLocal<ProviderBinding>()
+    private var warnedProvider: Economy? = null
 
     internal class ProviderBinding(
         val registration: RegisteredServiceProvider<Economy>,
@@ -59,6 +61,9 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     internal fun <T> withBinding(expected: ProviderBinding, action: () -> T): T {
         requireBinding(expected)
+        if (expected.asynchronous?.canAccept == false) {
+            throw RejectedExecutionException("A previous VaultUnlocked operation has not completed")
+        }
         val previous = economyJob.get()
         economyJob.set(expected)
         return try {
@@ -116,10 +121,12 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
             return false
         }
         val previous = binding
-        val async = economyProvider?.let { VaultAsyncBridge.select(plugin.server.servicesManager, it, plugin.logger) }
+        val previousAsync = previous?.takeIf { it.registration === economyProvider }
+            ?.asynchronous?.takeIf { it.isCurrent(plugin.server.servicesManager) }
+        val async = previousAsync ?: economyProvider?.let { VaultAsyncBridge.select(plugin.server.servicesManager, it, plugin.logger) }
         vault = economyProvider?.provider
         binding = if (economyProvider == null) null
-            else if (previous?.registration === economyProvider && previous.asynchronous == null && async == null) previous
+            else if (previous?.registration === economyProvider && previous.asynchronous === async) previous
             else ProviderBinding(economyProvider, async)
         val provider = vault
         if (!listenerRegistered) {
@@ -138,7 +145,13 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         } else {
             plugin.logger.info("Using economy system: ${provider.name}")
         }
-        if (async != null) plugin.logger.info("Using the provider's VaultUnlocked asynchronous economy API.")
+        if (async != null) {
+            plugin.logger.info("Using the provider's VaultUnlocked asynchronous economy API.")
+        } else if (Util.isFolia() && warnedProvider !== provider) {
+            warnedProvider = provider
+            plugin.logger.warning("Vault provider ${provider.name} exposes no supported asynchronous economy service. " +
+                "QuickShop will reject Folia economy operations for this provider.")
+        }
         return true
     }
 

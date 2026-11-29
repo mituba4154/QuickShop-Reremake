@@ -245,10 +245,13 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
      */
     override fun createShop(shop: Shop, info: Info) {
         check(!pendingCreations.containsKey(Util.getBlockLocation(shop.location))) { "A shop creation is already pending" }
-        check(!autoSign || info.signBlock?.let { Bukkit.isOwnedByCurrentRegion(it) } != false) {
+        val signNotOwned = autoSign && info.signBlock?.let { !Bukkit.isOwnedByCurrentRegion(it) } == true
+        check(!signNotOwned || plugin.config.getBoolean("shop.allow-shop-without-space-for-sign")) {
             "The synchronous createShop API requires ownership of its sign block"
         }
-        check(createShop(shop, info, null)) { "Could not create shop at ${shop.location}" }
+        if (!createShop(shop, info, null, signPrepared = signNotOwned)) {
+            plugin.logger.warning("Could not create shop at ${shop.location}")
+        }
     }
 
     private fun createShop(shop: Shop, info: Info, fee: CreationFee?, signPrepared: Boolean = false,

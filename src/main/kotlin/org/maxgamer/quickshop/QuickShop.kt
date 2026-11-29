@@ -487,14 +487,18 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     private fun prepareVaultTaxAccount(vault: Economy_Vault) {
         val taxAccount = config.getString("tax-account", "tax")
         if (taxAccount.isNullOrEmpty() || !vault.isValid) return
-        val tax = if (Util.isUUID(taxAccount)) {
-            PlayerFinder.findOfflinePlayerByUUID(UUID.fromString(taxAccount))
-        } else {
-            val id = PlayerFinder.findUUIDByName(taxAccount, true, true) ?: return
+        if (Util.isFolia() && vault.currentBinding()?.asynchronous == null) return
+        val tax = try {
+            val id = if (Util.isUUID(taxAccount)) UUID.fromString(taxAccount)
+                else PlayerFinder.findUUIDByName(taxAccount, true, true) ?: return
             PlayerFinder.findOfflinePlayerByUUID(id)
+        } catch (failure: RuntimeException) {
+            logger.log(Level.WARNING, "Could not resolve the configured Vault tax account.", failure)
+            return
         }
         economyDispatcher.submit(vault, "prepare tax account") { vault.ensureAccount(tax, taxAccount) }
             .whenComplete { available, failure ->
+                if (!isEnabled) return@whenComplete
                 if (failure != null) logger.log(Level.WARNING, "Could not prepare the Vault tax account.", failure)
                 else if (available != true) logger.warning("The economy provider could not create the configured tax account.")
             }
@@ -709,7 +713,12 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     private fun writeSecurityReportToFile(report: String): File? {
         val file = File(dataFolder, "${UUID.randomUUID()}.security.letter.txt")
         return try {
-            Files.write(file.toPath(), report.toByteArray(StandardCharsets.UTF_8))
+            java.nio.channels.FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW,
+                java.nio.file.StandardOpenOption.WRITE).use { output ->
+                val bytes = java.nio.ByteBuffer.wrap(report.toByteArray(StandardCharsets.UTF_8))
+                while (bytes.hasRemaining()) output.write(bytes)
+                output.force(true)
+            }
             file.canonicalFile
         } catch (e: IOException) {
             logger.log(Level.SEVERE, "Failed to write security report!", e)
