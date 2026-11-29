@@ -22,6 +22,7 @@ package org.maxgamer.quickshop.shop
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import com.google.common.collect.MapMaker
+import com.google.gson.JsonObject
 import org.bukkit.Bukkit
 import org.bukkit.ChatColor
 import org.bukkit.Chunk
@@ -69,7 +70,9 @@ import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import org.maxgamer.quickshop.util.reload.Reloadable
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
 import kotlin.math.floor
@@ -248,7 +251,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         check(createShop(shop, info, null)) { "Could not create shop at ${shop.location}" }
     }
 
-    private fun createShop(shop: Shop, info: Info, fee: EconomyTransaction?, signPrepared: Boolean = false,
+    private fun createShop(shop: Shop, info: Info, fee: CreationFee?, signPrepared: Boolean = false,
                            onFailure: () -> Unit = {}): Boolean {
         Util.ensureThread(false)
         check(Bukkit.isOwnedByCurrentRegion(shop.location)) { "createShop must run on the shop's region" }
@@ -271,7 +274,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         addShop(worldName, shop)
         shop.onLoad()
         shop.setSignText()
-        plugin.databaseHelper.createShop(shop, null) { failure ->
+        plugin.databaseHelper.createShop(shop, fee?.let { Runnable { it.record("SHOP_SAVED", true) } }) { failure ->
             plugin.logger.log(Level.WARNING, "Could not save a new shop at $location", failure)
             if (location.isWorldLoaded) {
                 // 保存に失敗したショップはそのリージョンで取り消し、作成費を返す
@@ -291,18 +294,27 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         return true
     }
 
-    /** 作成できなかったショップの作成費を経済キューで返す。返せなければ照合できるよう SEVERE で残す */
-    private fun refundFailedCreation(fee: EconomyTransaction?, location: Location) {
-        if (fee == null) return
-        fee.compensateCompletedTransactionAsync().whenComplete { reversed, failure ->
-            if (failure != null) {
-                plugin.logger.log(Level.SEVERE, "Could not reverse the failed shop creation fee at $location " +
-                    "(payer=${fee.from}, amount=${fee.amount}); manual correction is required.", failure)
-            } else if (reversed != true) {
-                plugin.logger.severe("Could not fully reverse the failed shop creation fee at $location " +
-                    "(payer=${fee.from}, amount=${fee.amount}); manual correction is required. Last error: ${fee.lastError}")
+    private class CreationFee(
+        val transaction: EconomyTransaction,
+        val record: (String, Boolean) -> CompletableFuture<Unit>
+    ) {
+        val refundStarted = AtomicBoolean()
+    }
+
+    /** 既知の徴収結果を取り消す。プロバイダー結果が不明な場合は取引 ID で照合する。 */
+    private fun refundFailedCreation(fee: CreationFee?, location: Location) {
+        if (fee == null || !fee.refundStarted.compareAndSet(false, true)) return
+        val transaction = fee.transaction
+        fee.record("REFUND_PENDING", false)
+            .thenCompose { transaction.compensateCompletedTransactionAsync() }
+            .whenComplete { reversed, failure ->
+                fee.record(if (reversed == true) "REFUNDED" else "RECOVERY_REQUIRED", reversed == true)
+                if (reversed != true) {
+                    plugin.logger.log(Level.SEVERE,
+                        "Could not reverse the shop creation fee at $location (payer=${transaction.from}, amount=${transaction.amount}).",
+                        failure)
+                }
             }
-        }
     }
 
     /**
@@ -742,53 +754,80 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         val currency = plugin.currency
         val toTaxAccount = plugin.config.getBoolean("shop.cost-goto-tax-account")
         val taxAccount = cacheTaxAccount
-        plugin.economyDispatcher.submit(economy, "shop creation fee at $location") {
-            val transaction = EconomyTransaction.builder()
-                .taxAccount(taxAccount)
-                .taxModifier(0.0)
-                .core(economy)
-                .from(playerId)
-                .to(if (toTaxAccount) taxAccount?.uniqueId else null)
-                .amount(createCost)
-                .currency(currency)
-                .world(world)
-                .build()
-            transaction to transaction.failSafeCommit()
+        val journal = tradeCoordinator.journal
+        val operationId = UUID.randomUUID()
+        val worldName = world.name
+        val started = AtomicBoolean()
+        fun record(status: String, resolved: Boolean): CompletableFuture<Unit> = journal.recordDurably(JsonObject().apply {
+            addProperty("id", operationId.toString())
+            addProperty("time", System.currentTimeMillis())
+            addProperty("kind", "SHOP_CREATION_FEE")
+            addProperty("settlement", status)
+            addProperty("trader", playerId.toString())
+            addProperty("world", worldName)
+            addProperty("x", location.blockX)
+            addProperty("y", location.blockY)
+            addProperty("z", location.blockZ)
+            addProperty("total", createCost)
+            addProperty("currency", currency)
+            addProperty("closed", resolved || status == "RECOVERY_REQUIRED")
+            addProperty("resolved", resolved)
+        })
+        record("PAYMENT_PENDING", false).thenCompose {
+            plugin.economyDispatcher.submit(economy, "shop creation fee $operationId") {
+                started.set(true)
+                val transaction = EconomyTransaction.builder()
+                    .taxAccount(taxAccount)
+                    .taxModifier(0.0)
+                    .core(economy)
+                    .from(playerId)
+                    .to(if (toTaxAccount) taxAccount?.uniqueId else null)
+                    .amount(createCost)
+                    .currency(currency)
+                    .world(world)
+                    .build()
+                transaction to transaction.failSafeCommit()
+            }
         }.whenComplete { result, failure ->
             val transaction = result?.first
             val charged = failure == null && result?.second == true
-            OwnerThreads.atLocation(plugin, location, {
-                if (!charged) {
+            val fee = if (charged && transaction != null) CreationFee(transaction, ::record) else null
+            val unresolved = (started.get() && failure != null) || transaction?.hasUnreconciledFailure == true
+            val status = when {
+                charged -> "PAYMENT_CONFIRMED"
+                unresolved -> "RECOVERY_REQUIRED"
+                else -> "CHARGE_NOT_APPLIED"
+            }
+            record(status, !charged && !unresolved).whenComplete { _, journalFailure ->
+                fun abandon() {
                     pendingCreations.remove(key, playerId)
-                    if (failure != null || transaction == null) {
-                        plugin.text().of(playerId, "purchase-failed").send()
-                        plugin.logger.log(Level.WARNING, "The shop creation fee at $location could not be charged", failure)
-                    } else if (transaction.steps == EconomyTransaction.TransactionSteps.CHECK) {
-                        plugin.text().of(playerId, "you-cant-afford-a-new-shop",
-                            format(createCost, world, shop.currency).orEmpty()).send()
-                    } else {
-                        plugin.text().of(playerId, "purchase-failed").send()
-                        plugin.logger.severe("EconomyTransaction Failed, last error:" + transaction.lastError)
-                        plugin.logger.severe("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.")
+                    plugin.text().of(playerId, "shop-creation-failed").send()
+                    refundFailedCreation(fee, location)
+                }
+                OwnerThreads.atLocation(plugin, location, {
+                    if (!charged || journalFailure != null) {
+                        pendingCreations.remove(key, playerId)
+                        if (transaction?.steps == EconomyTransaction.TransactionSteps.CHECK && !unresolved) {
+                            plugin.text().of(playerId, "you-cant-afford-a-new-shop",
+                                format(createCost, world, shop.currency).orEmpty()).send()
+                        } else {
+                            plugin.text().of(playerId, "purchase-failed").send()
+                        }
+                        if (unresolved || journalFailure != null) {
+                            plugin.logger.log(Level.SEVERE, "Shop creation fee $operationId at $location requires review.",
+                                failure ?: journalFailure)
+                        }
+                        refundFailedCreation(fee, location)
+                        return@atLocation
                     }
-                    return@atLocation
-                }
-                val creator = plugin.server.getPlayer(playerId)
-                if (creator !== p || getShop(location) != null || !Util.isLoaded(location) || !Util.canBeShop(location.block)
-                    || !checkCreationProtection(p, playerId, info, location, protectionAlert)) {
-                    pendingCreations.remove(key, playerId)
-                    plugin.text().of(playerId, "shop-creation-failed").send()
-                    refundFailedCreation(transaction, location)
-                    return@atLocation
-                }
-                finishCreation(p, info, shop, transaction, protectionAlert)
-            }, {
-                pendingCreations.remove(key, playerId)
-                if (charged) {
-                    plugin.text().of(playerId, "shop-creation-failed").send()
-                    refundFailedCreation(transaction, location)
-                }
-            })
+                    if (getShop(location, true) != null || !Util.isLoaded(location) || !Util.canBeShop(location.block)
+                        || !checkCreationProtection(p, playerId, info, location, protectionAlert)) {
+                        abandon()
+                        return@atLocation
+                    }
+                    finishCreation(p, info, shop, fee, protectionAlert)
+                }, ::abandon)
+            }
         }
     }
 
@@ -798,7 +837,7 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
             (bypass || plugin.permissionChecker.canBuildWithoutPlayer(sign.location).isSuccess)
 
     /** ショップ座標の予約は、看板とショップの両方の処理が終わるまで保持する。 */
-    private fun finishCreation(creator: Player, info: Info, shop: ContainerShop, fee: EconomyTransaction?,
+    private fun finishCreation(creator: Player, info: Info, shop: ContainerShop, fee: CreationFee?,
                                protectionAlert: Boolean) {
         val location = shop.location.clone()
         val playerId = shop.owner

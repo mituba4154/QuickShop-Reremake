@@ -642,7 +642,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         stopping = true
     }
 
-    fun abortActive() {
+    fun abortActive() = abortActive(closeJournal = true)
+
+    internal fun abortActive(closeJournal: Boolean) {
         stopping = true
         val sessions = LinkedHashSet<TradeSession>().apply {
             addAll(byTrader.values)
@@ -660,7 +662,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
         byShop.clear()
         restoreClaimedPending()
         if (aborted > 0) plugin.logger.warning("Recorded $aborted interrupted trades in the trade journal.")
-        journal.close()
+        if (closeJournal) journal.close()
     }
 
     private fun abort(session: TradeSession): Boolean {

@@ -39,8 +39,7 @@ object OwnerThreads {
      */
     @JvmStatic
     fun atLocation(plugin: Plugin, location: Location, task: Runnable, unavailable: Runnable) {
-        if (!plugin.isEnabled) return
-        if (!location.isWorldLoaded) {
+        if (!plugin.isEnabled || !location.isWorldLoaded) {
             unavailable.run()
             return
         }
@@ -49,7 +48,7 @@ object OwnerThreads {
             return
         }
         try {
-            Bukkit.getRegionScheduler().run(plugin, location) { if (plugin.isEnabled) task.run() }
+            Bukkit.getRegionScheduler().run(plugin, location) { if (plugin.isEnabled) task.run() else unavailable.run() }
         } catch (failure: RuntimeException) {
             plugin.logger.log(Level.WARNING, "Could not schedule a task at $location", failure)
             unavailable.run()

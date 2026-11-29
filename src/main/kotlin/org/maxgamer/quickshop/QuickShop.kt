@@ -585,7 +585,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         if (cancelledEconomyCalls > 0) {
             logger.warning("Cancelled $cancelledEconomyCalls economy calls that had not started before shutdown.")
         }
-        coordinator?.abortActive()
+        coordinator?.abortActive(closeJournal = false)
         Bukkit.getGlobalRegionScheduler().cancelTasks(this)
         Bukkit.getAsyncScheduler().cancelTasks(this)
 
@@ -611,8 +611,10 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         }
 
         Util.debugLog("Cleaning up database queues...")
-        if (::databaseManager.isInitialized) {
-            databaseManager.unInit()
+        try {
+            if (::databaseManager.isInitialized) databaseManager.unInit()
+        } finally {
+            coordinator?.journal?.close()
         }
         logWatcher?.close()
 

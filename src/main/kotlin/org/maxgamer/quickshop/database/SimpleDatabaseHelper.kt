@@ -308,26 +308,28 @@ class SimpleDatabaseHelper @Throws(SQLException::class) constructor(
         }
         val sqlString = "INSERT INTO ${table("shops")} (owner, price, itemConfig, x, y, z, world, unlimited, type, extra)" +
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" + update
+        // DB キューへ入れる前に保存内容を取得する。SQL スレッドでは Shop の参照を読み直さない。
+        val location = shop.location.clone()
+        val moderator = ShopModerator.serialize(shop.moderator)
+        val price = shop.price
+        val item = Util.serialize(shop.item)
+        val worldName = location.world?.name ?: "undefined"
+        val unlimited = shop.isUnlimited
+        val shopType = shop.shopType.toID()
+        val extra = shop.saveExtraToYaml()
         manager.addDelayTask(DatabaseTask(sqlString, object : DatabaseTask.Task {
             @Throws(SQLException::class)
             override fun edit(statement: PreparedStatement) {
-                val location = shop.location
-                statement.setString(1, ShopModerator.serialize(shop.moderator))
-                statement.setDouble(2, shop.price)
-                statement.setString(3, Util.serialize(shop.item))
+                statement.setString(1, moderator)
+                statement.setDouble(2, price)
+                statement.setString(3, item)
                 statement.setInt(4, location.blockX)
                 statement.setInt(5, location.blockY)
                 statement.setInt(6, location.blockZ)
-                var worldName = "undefined"
-                if (location.isWorldLoaded) {
-                    worldName = location.world.name
-                } else {
-                    plugin.logger.warning("Warning: Shop $shop had null world name due we will save it as undefined world to trying keep data.")
-                }
                 statement.setString(7, worldName)
-                statement.setInt(8, if (shop.isUnlimited) 1 else 0)
-                statement.setInt(9, shop.shopType.toID())
-                statement.setString(10, shop.saveExtraToYaml())
+                statement.setInt(8, if (unlimited) 1 else 0)
+                statement.setInt(9, shopType)
+                statement.setString(10, extra)
             }
 
             override fun onSuccess() {
