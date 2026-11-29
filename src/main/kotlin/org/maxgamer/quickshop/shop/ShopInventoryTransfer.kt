@@ -112,7 +112,11 @@ internal object ShopInventoryTransfer {
     ) {
         fun apply(inventory: Inventory): Boolean {
             if (!snapshot(inventory).contentEquals(before)) return false
-            inventory.storageContents = after
+            try {
+                inventory.storageContents = after
+            } catch (failure: RuntimeException) {
+                throw OutcomeUnknown("Could not confirm that the reservation changed the inventory", failure)
+            }
             return true
         }
     }
@@ -133,9 +137,13 @@ internal object ShopInventoryTransfer {
             inserted = true
             return true
         } finally {
-            if (!inserted) restore(inventory, before, logger)
+            if (!inserted && !restore(inventory, before, logger)) {
+                throw OutcomeUnknown("Could not restore the destination inventory after a rejected delivery")
+            }
         }
     }
+
+    class OutcomeUnknown(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
     /** 在庫を数えない無制限ショップ用に、商品の見本から [units] 個分のスタックを作る */
     @JvmStatic
@@ -154,12 +162,14 @@ internal object ShopInventoryTransfer {
     private fun snapshot(inventory: Inventory): Array<ItemStack?> =
         inventory.storageContents.map { it?.clone() }.toTypedArray()
 
-    private fun restore(inventory: Inventory?, contents: Array<ItemStack?>?, logger: Logger) {
-        if (inventory == null || contents == null) return
+    private fun restore(inventory: Inventory?, contents: Array<ItemStack?>?, logger: Logger): Boolean {
+        if (inventory == null || contents == null) return true
         try {
             inventory.storageContents = contents
+            return true
         } catch (failure: RuntimeException) {
             logger.log(Level.SEVERE, "Could not restore inventory after a failed shop trade", failure)
+            return false
         }
     }
 }

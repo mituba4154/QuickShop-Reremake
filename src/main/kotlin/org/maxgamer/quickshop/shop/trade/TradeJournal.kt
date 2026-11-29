@@ -92,10 +92,15 @@ class TradeJournal(private val plugin: QuickShop) {
             }
             leaseChannel = channel
             lease = dataLock
-            pendingDirectory.mkdirs()
-            reviewPreviousJournals()
-            openNewFile()
-            accepting = true
+            try {
+                pendingDirectory.mkdirs()
+                reviewPreviousJournals()
+                openNewFile()
+                accepting = true
+            } catch (failure: Exception) {
+                releaseLease()
+                throw failure
+            }
         }
     }
 
@@ -124,6 +129,38 @@ class TradeJournal(private val plugin: QuickShop) {
             record.add("review", JsonParser.parseString(Files.readString(review.toPath())))
         }
         record
+    }
+
+    internal fun listUnresolved(page: Int): CompletableFuture<String> = submit("list unresolved trades") {
+        requireLease()
+        val latest = LinkedHashMap<String, JsonObject>()
+        for (journal in archivedJournals()) {
+            Files.lines(journal.toPath(), StandardCharsets.UTF_8).use { lines ->
+                lines.map(::parseRecord).filter { it != null }.forEach { record ->
+                    if (record != null) {
+                        val id = requireNotNull(record.first)
+                        val prior = latest[id]
+                        if (prior == null || record.second.time() >= prior.time()) latest[id] = record.second
+                    }
+                }
+            }
+        }
+        carried.forEach { (id, line) -> parseRecord(line)?.let { latest[id] = it.second } }
+        val unresolved = latest.entries.mapNotNull { (id, record) ->
+            val tradeId = runCatching { UUID.fromString(id) }.getOrNull() ?: return@mapNotNull null
+            if (record.get("resolved")?.asBoolean == true || reviewFile(tradeId).isFile) return@mapNotNull null
+            val stage = record.get("stage")?.asString ?: record.get("kind")?.asString ?: "unknown"
+            val settlement = record.get("settlement")?.asString ?: "unknown"
+            Triple(tradeId, "$stage / $settlement", record.time())
+        }.sortedByDescending { it.third }
+        val pageSize = 20
+        val pages = ((unresolved.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        if (page !in 1..pages) return@submit "Page $page is outside the available range (1-$pages)."
+        if (unresolved.isEmpty()) return@submit "No unresolved journal entries."
+        buildString {
+            appendLine("Unresolved journal entries ($page/$pages, ${unresolved.size} total):")
+            unresolved.drop((page - 1) * pageSize).take(pageSize).forEach { (id, state) -> appendLine("$id $state") }
+        }.trimEnd()
     }
 
     /** 管理者による照合の完了を監査用に記録する。品物と残高は管理者が別途確認する。 */
@@ -156,17 +193,30 @@ class TradeJournal(private val plugin: QuickShop) {
         requireLease()
         carried[id.toString()]?.let { return JsonParser.parseString(it).asJsonObject }
         var result: JsonObject? = null
-        for (journal in unresolvedDirectory.listFiles { item -> item.isFile && item.extension == "jsonl" }.orEmpty()) {
+        for (journal in archivedJournals()) {
             Files.lines(journal.toPath(), StandardCharsets.UTF_8).use { lines ->
                 lines.filter { id.toString() in it }.forEach { line ->
-                    val entry = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
-                    if (entry?.get("id")?.asString == id.toString() &&
-                        (result?.get("time")?.asLong ?: 0L) <= (entry.get("time")?.asLong ?: 0L)) result = entry
+                    val entry = parseRecord(line) ?: return@forEach
+                    if (entry.first == id.toString() && (result?.time() ?: 0L) <= entry.second.time()) {
+                        result = entry.second
+                    }
                 }
             }
         }
         return result
     }
+
+    private fun archivedJournals(): List<File> =
+        unresolvedDirectory.listFiles { item -> item.isFile && item.extension == "jsonl" }.orEmpty().toList()
+
+    private fun parseRecord(line: String): Pair<String, JsonObject>? = runCatching {
+        val record = JsonParser.parseString(line).asJsonObject
+        val id = record.get("id").asString
+        record.get("resolved")?.asBoolean
+        id to record
+    }.getOrNull()
+
+    private fun JsonObject.time(): Long = runCatching { get("time")?.asLong ?: 0L }.getOrDefault(0L)
 
     /**
      * [owner] の受け取り待ちに [items]（Util.serialize の YAML）を加える。
@@ -177,24 +227,44 @@ class TradeJournal(private val plugin: QuickShop) {
 
     internal fun addPendingDurably(owner: UUID, tradeId: UUID, items: List<String>, reason: String): CompletableFuture<Unit> {
         if (items.isEmpty()) return CompletableFuture.completedFuture(Unit)
-        return submit("save pending items for $owner") {
-            requireLease()
-            val entries = readPending(owner)
-            val present = entries.mapNotNullTo(HashSet()) { it.get("id")?.asString }
-            for ((index, item) in items.withIndex()) {
-                val id = "$tradeId:$index"
-                if (!present.add(id)) continue
-                entries.add(JsonObject().apply {
-                    addProperty("id", id)
-                    addProperty("trade", tradeId.toString())
-                    addProperty("reason", reason)
-                    addProperty("time", System.currentTimeMillis())
-                    addProperty("item", item)
-                })
-            }
-            writePending(owner, entries)
-            plugin.logger.info("Saved ${items.size} item stacks from trade $tradeId as pending delivery for $owner ($reason).")
+        return submit("save pending items for $owner") { savePendingNow(owner, tradeId, items, reason) }
+    }
+
+    // 停止で executor を閉じる前に、受け取り待ちと最終状態を一つの I/O タスクに入れる。
+    internal fun recordShutdownDelivery(session: TradeSession, owner: UUID, items: List<String>) {
+        val recoveryRecord = session.toJournal()
+        recoveryRecord.addProperty("resolved", false)
+        val completeRecord = recoveryRecord.deepCopy()
+        completeRecord.addProperty("itemsDelivered", true)
+        completeRecord.addProperty("escrowHeld", false)
+        completeRecord.addProperty("resolved", !session.needsAttention)
+        execute("persist shutdown delivery for trade ${session.id}") {
+            // 異常終了で二つのファイルの一方だけが残った場合も、再配布の根拠にはしない。
+            append(recoveryRecord)
+            checkNotNull(outputChannel).force(false)
+            savePendingNow(owner, session.id, items, "server stopped during the trade")
+            append(completeRecord)
+            checkNotNull(outputChannel).force(false)
         }
+    }
+
+    private fun savePendingNow(owner: UUID, tradeId: UUID, items: List<String>, reason: String) {
+        requireLease()
+        val entries = readPending(owner)
+        val present = entries.mapNotNullTo(HashSet()) { it.get("id")?.asString }
+        for ((index, item) in items.withIndex()) {
+            val id = "$tradeId:$index"
+            if (!present.add(id)) continue
+            entries.add(JsonObject().apply {
+                addProperty("id", id)
+                addProperty("trade", tradeId.toString())
+                addProperty("reason", reason)
+                addProperty("time", System.currentTimeMillis())
+                addProperty("item", item)
+            })
+        }
+        writePending(owner, entries)
+        plugin.logger.info("Saved ${items.size} item stacks from trade $tradeId as pending delivery for $owner ($reason).")
     }
 
     /**
@@ -274,8 +344,7 @@ class TradeJournal(private val plugin: QuickShop) {
             try {
                 if (current != null && carried.isEmpty()) current.delete()
             } finally {
-                lease?.release()
-                leaseChannel?.close()
+                releaseLease()
             }
         }
         executor.shutdown()
@@ -285,6 +354,16 @@ class TradeJournal(private val plugin: QuickShop) {
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun releaseLease() {
+        try {
+            lease?.release()
+        } finally {
+            leaseChannel?.close()
+            lease = null
+            leaseChannel = null
         }
     }
 
@@ -362,16 +441,21 @@ class TradeJournal(private val plugin: QuickShop) {
         val moved = ArrayList<String>()
         var unresolvedTrades = 0
         for (journal in previous.sortedBy { it.name }) {
+            var damaged = false
             val last = LinkedHashMap<String, JsonObject>()
             try {
                 Files.readAllLines(journal.toPath(), StandardCharsets.UTF_8).forEach { line ->
                     if (line.isBlank()) return@forEach
                     try {
                         val record = JsonParser.parseString(line).asJsonObject
-                        last[record.get("id").asString] = record
+                        val id = record.get("id").asString
+                        record.get("closed")?.asBoolean
+                        record.get("resolved")?.asBoolean
+                        last[id] = record
                     } catch (failure: RuntimeException) {
                         // 書き込み途中で止まった最後の行など。残りは読み進める
-                        plugin.logger.warning("Skipped an unreadable line in trade journal ${journal.path}")
+                        damaged = true
+                        plugin.logger.warning("Retaining an unreadable line in trade journal ${journal.path}")
                     }
                 }
             } catch (failure: IOException) {
@@ -382,11 +466,12 @@ class TradeJournal(private val plugin: QuickShop) {
             val unresolved = last.values.count {
                 it.get("closed")?.asBoolean != true || it.get("resolved")?.asBoolean != true
             }
-            if (unresolved == 0) {
+            if (unresolved == 0 && !damaged) {
                 journal.delete()
                 continue
             }
             unresolvedTrades += unresolved
+            if (damaged) plugin.logger.severe("Trade journal ${journal.name} contains damaged records and requires review.")
             unresolvedDirectory.mkdirs()
             val target = File(unresolvedDirectory, journal.name)
             try {

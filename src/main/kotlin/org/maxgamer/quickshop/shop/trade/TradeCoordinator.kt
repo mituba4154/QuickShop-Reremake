@@ -727,16 +727,13 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     session.needsAttention = true
                 }
             }
-            if (pendingTarget != null && pendingItems.isNotEmpty()) {
-                session.escrowHeld = false
-                session.itemsDelivered = true
-            }
         }
         val target = pendingTarget
         if (target != null && pendingItems.isNotEmpty()) {
-            journal.addPending(target, session.id, pendingItems, "server stopped during the trade")
+            journal.recordShutdownDelivery(session, target, pendingItems)
+        } else {
+            record(session)
         }
-        record(session)
         return true
     }
 
@@ -884,7 +881,8 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                 session.needsAttention = true
                 session.note = "unexpected error: $failure"
             }
-            if (session.escrowHeld && session.settlement != Settlement.UNKNOWN && session.compensation != Compensation.PENDING) {
+            if (failure !is ShopInventoryTransfer.OutcomeUnknown && session.escrowHeld &&
+                session.settlement != Settlement.UNKNOWN && session.compensation != Compensation.PENDING) {
                 // 預かり品は持ち主の受け取り待ちへ逃がす（決済済みなら支払った側へ）
                 val paid = session.settlement == Settlement.SUCCEEDED && session.compensation != Compensation.SUCCEEDED
                 val target = when (session.escrowOrigin) {

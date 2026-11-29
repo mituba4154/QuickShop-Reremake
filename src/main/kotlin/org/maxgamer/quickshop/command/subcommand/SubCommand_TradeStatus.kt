@@ -12,15 +12,24 @@ import java.util.UUID
 
 internal class SubCommand_TradeStatus(private val plugin: QuickShop) : CommandHandler<ConsoleCommandSender> {
     override fun onCommand(sender: ConsoleCommandSender, commandLabel: String, cmdArg: Array<String>) {
-        val id = cmdArg.firstOrNull()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-        val acknowledge = cmdArg.size == 2 && cmdArg[1].equals("acknowledge", ignoreCase = true)
-        if (id == null || (cmdArg.size != 1 && !acknowledge)) {
-            sender.sendMessage("Usage: quickshop tradestatus <trade UUID> [acknowledge]")
-            return
-        }
         val journal = (plugin.shopManager as SimpleShopManager).tradeCoordinator.journal
-        val result = if (acknowledge) journal.acknowledge(id, sender.name) else journal.lookup(id).thenApply { record ->
-            record?.toString() ?: "No active or unresolved journal entry for $id."
+        val result = if (cmdArg.firstOrNull().equals("list", ignoreCase = true)) {
+            val page = if (cmdArg.size == 1) 1 else cmdArg.getOrNull(1)?.toIntOrNull()
+            if (cmdArg.size > 2 || page == null || page < 1) {
+                sender.sendMessage("Usage: quickshop tradestatus list [page]")
+                return
+            }
+            journal.listUnresolved(page)
+        } else {
+            val id = cmdArg.firstOrNull()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+            val acknowledge = cmdArg.size == 2 && cmdArg[1].equals("acknowledge", ignoreCase = true)
+            if (id == null || (cmdArg.size != 1 && !acknowledge)) {
+                sender.sendMessage("Usage: quickshop tradestatus <trade UUID> [acknowledge] or quickshop tradestatus list [page]")
+                return
+            }
+            if (acknowledge) journal.acknowledge(id, sender.name) else journal.lookup(id).thenApply { record ->
+                record?.toString() ?: "No active or unresolved journal entry for $id."
+            }
         }
         result.whenComplete { message, failure ->
             if (!plugin.isEnabled) return@whenComplete
