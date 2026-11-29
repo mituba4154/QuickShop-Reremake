@@ -6,16 +6,16 @@ QuickShop は、残高照会・入金・出金・二者間送金・税・ショ�
 
 Vault 1 の登録済みサービスについては、対応する Vault 2 サービスを探す。サービス登録元のプラグインとプロバイダー名が一致し、`supportsAsync()` と `async()` が有効な場合は、VaultUnlocked の非同期 API を選ぶ。Vault 1 の従来の口座指定と互換性を保つため、口座は UUID で指定し、デフォルトのワールド・通貨を使う。公式 API が返す Future を待つのは、非同期キューのワーカーだけである。[VaultUnlocked API](https://github.com/TheNewEconomy/VaultUnlockedAPI) · [AsyncEconomy](https://github.com/TheNewEconomy/VaultUnlockedAPI/blob/master/src/main/java/net/milkbowl/vault2/economy/AsyncEconomy.java)
 
-取引の生成時に、使う経済サービスを確定する。記録する識別情報は、アダプター、提供プラグインとそのバージョン、提供クラス、非同期経路の有無である。照合には、再起動後も変わらない部分（アダプター、提供プラグイン、提供クラス）を使う。プロバイダーの登録解除・交換が起きた場合は、古い取引の補償・返金を新しいプロバイダーへ送らない。起動時の自動復旧と管理者返金も、記録されたサービスと現在のサービスが一致する場合だけ実行する。
+取引の生成時に、使う経済サービスを確定する。記録する識別情報は、アダプター、提供プラグインとそのバージョン、提供クラス、非同期経路の有無である。照合には、再起動後も変わらない部分（アダプター、提供プラグイン、提供クラス）を使う。動的プロキシで登録されたサービスは、クラス名が起動ごとに変わり得るので、実装するインターフェース名で識別する。プロバイダーの登録解除・交換が起きた場合は、古い取引の補償・返金を新しいプロバイダーへ送らない。起動時の自動復旧と管理者返金も、記録されたサービスと現在のサービスが一致する場合だけ実行する。
 
 ## 構成ごとの実行条件
 
 | 構成 | 残高確認・入出金の実行条件 | 確認範囲 |
 |---|---|---|
 | VaultUnlocked、非同期対応サービスあり | UUID に対する残高照会・入金・出金を AsyncEconomy に委譲する。税口座が無ければ公開の口座作成 API を使う | API 定義を確認。プロバイダーとの売買は未検証 |
-| Vault または VaultUnlocked の同期プロバイダー | Paper のメインスレッドで実行する。同期 API を Folia で安全に呼ぶ経路を確認できない構成では、決済キューが操作を拒否する | Paper の起動とサービス選択を確認 |
-| EssentialsX | Vault 経由で、Paper の同期経路を使う。オフライン口座の入出金はプロバイダーの仕様に従う | Paper の起動とサービス選択を確認 |
-| ExyliaEconomy 1.4.0 | Vault 1 を登録する。同期 Vault の引き落としは、残高をローカルに読み込んだ口座を要求する。この版を使った Folia 構成では、有料決済の経路を選べない | 起動と Vault 1 の選択を確認。[Vault 連携の実装](https://github.com/Exylia-Plugins/ExyliaEconomy/blob/v1.4.0/src/main/java/net/exylia/exyliaEconomy/manager/VaultBridge.java) |
+| Vault または VaultUnlocked の同期プロバイダー | Paper のメインスレッドで実行する。Folia では、版ごとに実装を確認した同期実行契約（`ProviderContracts`）を持つプロバイダーだけを決済キューから呼び、それ以外は拒否する | Paper の起動とサービス選択を確認 |
+| EssentialsX | Vault 経由で、Paper の同期経路を使う。オフライン口座の入出金はプロバイダーの仕様に従う。EssentialsX は Folia 対応を宣言しておらず、Folia では起動しない | Paper 1.20.1・1.20.6 の起動とサービス選択を確認 |
+| ExyliaEconomy 1.4.x | Vault 1 を動的プロキシで登録し、非同期 API は無い。`StoredCurrency` は残高の変更を自身のモニターで排他し、`ConcurrentHashMap` に保持し、DB への書き込みは非同期のキュー（`StoredEconomy.queue`）で行う。Vault 連携はワールド・エンティティ・リージョンの状態に触れない。この確認に基づき、Folia でも決済キュー（グローバルリージョンの単一スレッド）から同期 API を呼ぶ。読み込まれていない口座（オフライン）からの引き落としは、プロバイダー自身が拒否する | Paper 26.3・Folia 26.3 で選択を確認。Folia 26.3 で入金の成功を確認。[Vault 連携の実装](https://github.com/Exylia-Plugins/ExyliaEconomy/blob/v1.4.0/src/main/java/net/exylia/exyliaEconomy/manager/VaultBridge.java) |
 | OpenEco 1.7.0 | VaultUnlocked AsyncEconomy を使う。税なしで支払者と受取者が異なる取引は、公開の送金 API を呼ぶ。課税ありでは入金を事前確認し、課税の成否を取引結果に反映する | Paper 26.3 と Folia 26.3 で非同期サービスの選択を確認。実クライアントでの売買は未検証。[非同期 API 実装](https://github.com/Alexteens24/OpenEco/blob/v1.7.0/src/main/java/dev/alexisbinh/openeco/economy/OpenEcoAsyncEconomy.java) · [残高更新処理](https://github.com/Alexteens24/OpenEco/blob/v1.7.0/src/main/java/dev/alexisbinh/openeco/service/EconomyOperations.java) |
 | TheNewEconomy 0.1.1 | 直接アダプターは、実行時に公開 API を解決して Paper の同期経路で使う。Vault 経由の場合は、実際に提供された Vault 2 サービスで判定する | 直接アダプターの Folia 実行契約は確認できないため、Folia では拒否する |
 | GemsEconomy | 直接アダプターは Paper の同期経路を使う。通貨・ワールドは既存の設定どおり | Folia の安全な実行契約は確認できないため、Folia では拒否する |
@@ -41,4 +41,4 @@ Vault 1 の登録済みサービスについては、対応する Vault 2 サー
 
 出金・入金・課税を個別に呼ぶプロバイダーでは、他の操作と処理が重なる可能性がある。OpenEco 1.7.0 の二者間送金も、Minecraft の在庫操作と一体の永続トランザクションにはならない。各操作の結果を確定できない場合は、管理者による照合が必要になる。外部の経済サービスと Minecraft の保存データにまたがる完全な原子性は、QuickShop だけでは保証できない。
 
-専用スレッドを要求するプロバイダーと、同期グローバル実行の安全性を明示するプロバイダーへの個別対応は、実装していない。
+同期実行契約の追加には、そのプロバイダーの版の実装（残高の排他、永続化の方法、Bukkit の状態への依存）を確認する必要がある。宣言だけでは追加しない。TheNewEconomy 0.1.1（旧 TNE-Bukkit、アーカイブ済み）は Folia 対応を宣言しておらず、Folia では起動しない。GemsEconomy は Folia 対応の版と実行契約を確認できていない。いずれも直接アダプターの Folia 経路は拒否のままであり、QuickShop 単体では Folia に対応させられない。

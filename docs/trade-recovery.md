@@ -38,13 +38,15 @@
 
 読み取れない行を含むファイルは `unresolved/` に隔離し、SEVERE で通知する。
 
+照合待ち（`ITEMS_UNKNOWN`、`SETTLEMENT_UNKNOWN`、`INCONSISTENT`、`ECONOMY_UNAVAILABLE`）の取引が残るショップは、管理者が照合（`acknowledge`）、預かり品の復旧、返金のいずれかを終えるまで、新しい取引を受け付けない。品物と代金の状態が確定していないショップで、取引を重ねないためである。区分は経済サービスの準備後に行うので、起動直後の数秒間はこの制限がかからない。
+
 ## 管理者コマンド
 
 コマンドはコンソールから実行し、`quickshop.recovery` 権限が必要である。返金には、さらに `quickshop.recovery.refund` が必要になる（既定では付与しない）。
 
 | コマンド | 効果 |
 |---|---|
-| `quickshop tradestatus list [page] [state]` | 照合前の取引を1ページ20件表示する。区分・決済状態・段階・レビュー状態で絞り込める |
+| `quickshop tradestatus list [page] [state\|UUID]` | 照合前の取引を1ページ20件表示する。区分・決済状態・段階・レビュー状態、またはプレイヤーの UUID（取引者・所有者・支払者・受取者）で絞り込める |
 | `quickshop tradestatus <ID>` | 記録の内容とレビュー状態を表示する |
 | `quickshop tradestatus <ID> settlement <succeeded\|failed> confirm` | 経済サービス側の記録で確認した決済結果を登録する。取引記録そのものは変えない |
 | `quickshop tradestatus <ID> recover-items confirm` | 決済が確定し、配布していない預かり品だけを受け取り待ちへ移す |

@@ -21,9 +21,9 @@ NotLikeMe with more features, bug fixes and other improvements.
 QuickShop-Reremake is made by PotatoCraft Studio
 from [KaiKikuchi's QuickShop upstream repository](https://github.com/KaiKikuchi/QuickShop).
 
-This repository is a further fork of QuickShop-Reremake, focusing on Kotlin migration, native Folia support, modern Paper APIs, PacketEvents, and NegiLib integration. The rest of this README describes the upstream project. Supported versions, build steps and the status of this fork are in [docs/fork-status.md](docs/fork-status.md).
+This repository is a further fork of QuickShop-Reremake, focusing on Kotlin migration, native Folia support, modern Paper APIs, PacketEvents, and NegiLib integration. The rest of this README describes the upstream project. Supported versions, build steps and the status of this fork are in [docs/fork-status.md](docs/fork-status.md). This fork targets Paper and Folia for Minecraft 1.20–26.3 in a single JAR, runs on Java 17 or newer (or the newer Java the server version requires), and treats NegiLib and PacketEvents as optional.
 
-本リポジトリは QuickShop-Reremake をさらにフォークした派生プロジェクトである。Kotlin への移行、Folia へのネイティブ対応、Paper 公式 API への移行、PacketEvents および NegiLib との統合を主な目的とする。以降の README は上流プロジェクトの説明である。このフォークの対応バージョン、ビルド方法、状況は [docs/fork-status.md](docs/fork-status.md) に記載する。
+本リポジトリは QuickShop-Reremake をさらにフォークした派生プロジェクトである。Kotlin への移行、Folia へのネイティブ対応、Paper 公式 API への移行、PacketEvents および NegiLib との統合を主な目的とする。以降の README は上流プロジェクトの説明である。このフォークの対応バージョン、ビルド方法、状況は [docs/fork-status.md](docs/fork-status.md) に記載する。単一の JAR で Paper・Folia の Minecraft 1.20〜26.3 を対象とし、Java 17 以上（サーバーの版がより新しい Java を要求する場合はその版）で動作する。NegiLib と PacketEvents は任意依存である。
 
 ## Support
 
