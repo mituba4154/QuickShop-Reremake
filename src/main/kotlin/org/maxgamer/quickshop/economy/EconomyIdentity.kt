@@ -73,9 +73,17 @@ data class EconomyIdentity(
             val registration = binding.registration
             return EconomyIdentity(
                 core.name, registration.plugin.name, registration.plugin.pluginMeta.version,
-                registration.provider.javaClass.name, binding.asynchronous != null
+                providerName(registration.provider.javaClass), binding.asynchronous != null
             )
         }
+
+        /**
+         * 提供クラスの識別名。動的プロキシ（ExyliaEconomy の Vault 連携など）のクラス名は起動ごとに変わり得るので、
+         * 実装するインターフェース名で表す。
+         */
+        private fun providerName(type: Class<*>): String =
+            if (java.lang.reflect.Proxy.isProxyClass(type)) "proxy(" + type.interfaces.joinToString(",") { it.name } + ")"
+            else type.name
 
         /** 記録から復元する。必要な項目が無い旧形式の記録は null */
         @JvmStatic
