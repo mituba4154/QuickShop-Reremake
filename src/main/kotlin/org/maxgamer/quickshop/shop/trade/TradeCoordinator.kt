@@ -86,6 +86,11 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             plugin.text().of(trader, "purchase-failed").send()
             return
         }
+        // 前回の異常終了で照合待ちになった取引のショップは、管理者が照合を終えるまで取引しない
+        if (journal.isUnderReview(shop.location)) {
+            plugin.text().of(trader, "trade-under-review").send()
+            return
+        }
         val usesPlayerInventory = inventory is PlayerInventory && inventory.holder?.uniqueId == trader
         OwnerThreads.atLocation(plugin, shop.location, {
             if (!isValidTradeAmount(amount, shop.item.amount)) {

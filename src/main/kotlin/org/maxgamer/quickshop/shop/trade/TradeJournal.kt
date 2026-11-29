@@ -69,6 +69,31 @@ class TradeJournal(private val plugin: QuickShop) {
     private val refundTokens = HashMap<String, RefundToken>()
 
     private class RefundToken(val trade: UUID, val operator: String, val fingerprint: String, val expiresAt: Long)
+
+    /**
+     * 照合待ちの取引が残るショップの位置（"world:x:y:z" → 取引 ID）。起動時の区分で作り、照合・復旧で外す。
+     * 取引の受付（各スレッド）から読むので並行安全な集合にする。
+     */
+    private val underReview = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun reviewKey(world: String?, x: Int, y: Int, z: Int) = "$world:$x:$y:$z"
+
+    /** [location] のショップに、照合が済んでいない前回までの取引があるか */
+    fun isUnderReview(location: org.bukkit.Location): Boolean =
+        underReview.isNotEmpty() && underReview.containsKey(reviewKey(location.world?.name, location.blockX, location.blockY, location.blockZ))
+
+    private fun markUnderReview(id: String, record: JsonObject) {
+        val world = record.get("world")?.takeUnless { it.isJsonNull }?.asString ?: return
+        val x = record.get("x")?.asInt ?: return
+        val y = record.get("y")?.asInt ?: return
+        val z = record.get("z")?.asInt ?: return
+        underReview.computeIfAbsent(reviewKey(world, x, y, z)) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.add(id)
+    }
+
+    private fun clearUnderReview(id: UUID) {
+        val key = id.toString()
+        underReview.entries.removeIf { (_, ids) -> ids.remove(key); ids.isEmpty() }
+    }
     private val gson = Gson()
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "QuickShop-TradeJournal").apply { isDaemon = true }
@@ -169,8 +194,13 @@ class TradeJournal(private val plugin: QuickShop) {
             val settlement = record.get("settlementState")?.asString ?: record.get("settlement")?.asString ?: "unknown"
             val category = JournalRecovery.classify(record, readReview(tradeId), economy)
             val reviewState = readReview(tradeId)?.get("state")?.asString
+            val accounts = listOf("trader", "shopOwner", "payer", "payee").mapNotNull { record.get(it)?.takeUnless { v -> v.isJsonNull }?.asString } +
+                listOfNotNull(record.getAsJsonObject("payment")?.get("from")?.takeUnless { it.isJsonNull }?.asString,
+                    record.getAsJsonObject("payment")?.get("to")?.takeUnless { it.isJsonNull }?.asString)
             if (filter != null && !filter.equals(category.name, true) && !filter.equals(settlement, true) &&
-                !filter.equals(stage, true) && !filter.equals(reviewState, true)) return@mapNotNull null
+                !filter.equals(stage, true) && !filter.equals(reviewState, true) && accounts.none { it.equals(filter, true) }) {
+                return@mapNotNull null
+            }
             Triple(tradeId, "$stage / $settlement / ${category.name}${reviewState?.let { " / review=$it" } ?: ""}", record.time())
         }.sortedByDescending { it.third }
         val pageSize = 20
@@ -207,6 +237,7 @@ class TradeJournal(private val plugin: QuickShop) {
             }
             writeReview(review, confirmation)
             logAdmin(operator, id, "ACKNOWLEDGE", beforeState, "ACKNOWLEDGED", null, "SUCCEEDED", null)
+            clearUnderReview(id)
             plugin.logger.info("Administrator $operator recorded a manual review of $id.")
             "Recorded the manual review of $id."
         }
@@ -272,6 +303,7 @@ class TradeJournal(private val plugin: QuickShop) {
             action.addProperty("state", "ENQUEUED")
             writeReview(review, action)
             logAdmin(operator, id, "RECOVER_ITEMS", null, "ENQUEUED", null, "SUCCEEDED", "items queued for $owner")
+            clearUnderReview(id)
             plugin.logger.info("Administrator $operator recovered the escrow of $id for $owner.")
             "Queued ${items.size} item stacks for $owner from trade $id."
         }
@@ -381,6 +413,7 @@ class TradeJournal(private val plugin: QuickShop) {
                 addProperty("result", detail)
             })
             logAdmin(operator, id, action, review?.get("state")?.asString, state, plan.steps.lastOrNull()?.amount, outcome.name, detail)
+            if (outcome == MoneyOutcome.SUCCEEDED) clearUnderReview(id)
             if (outcome != MoneyOutcome.SUCCEEDED) {
                 plugin.logger.severe("$action for $id finished as $outcome: $detail")
             }
@@ -436,6 +469,11 @@ class TradeJournal(private val plugin: QuickShop) {
             val review = readReview(id)
             val category = JournalRecovery.classify(record, review, economy)
             counts.merge(category, 1, Int::plus)
+            if (record.get("kind")?.asString in setOf("PLAYER_BUYS", "PLAYER_SELLS") &&
+                category in setOf(RecoveryCategory.ITEMS_UNKNOWN, RecoveryCategory.SETTLEMENT_UNKNOWN, RecoveryCategory.INCONSISTENT,
+                    RecoveryCategory.ECONOMY_UNAVAILABLE)) {
+                markUnderReview(key, record)
+            }
             when (category) {
                 RecoveryCategory.NO_SIDE_EFFECT -> {
                     writeReview(reviewFile(id), JsonObject().apply {

@@ -106,6 +106,7 @@
   "flush-finished": "&aSuccessfully flushed the messages.",
   "purchase-failed": "&cPurchase failed: Internal Error. Please contact the Server Administrator.",
   "trade-in-progress": "&cAnother trade with you or this shop is still in progress. Please try again in a moment.",
+  "trade-under-review": "&cThis shop has an unfinished trade from before the last restart that an administrator must review first.",
   "trade-processing": "&eYour trade is still being processed by the economy. Please wait, the result will follow.",
   "trade-items-returned": "&a{0} item stacks from an interrupted trade were added to your inventory.",
   "trade-items-pending": "&e{0} item stacks from an interrupted trade are waiting for you. Free up inventory space and rejoin to receive them.",
