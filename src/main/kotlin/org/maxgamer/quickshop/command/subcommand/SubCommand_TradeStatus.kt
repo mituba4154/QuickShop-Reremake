@@ -23,12 +23,18 @@ internal class SubCommand_TradeStatus(private val plugin: QuickShop) : CommandHa
         } else {
             val id = cmdArg.firstOrNull()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             val acknowledge = cmdArg.size == 2 && cmdArg[1].equals("acknowledge", ignoreCase = true)
-            if (id == null || (cmdArg.size != 1 && !acknowledge)) {
-                sender.sendMessage("Usage: quickshop tradestatus <trade UUID> [acknowledge] or quickshop tradestatus list [page]")
+            val recover = cmdArg.size == 3 && cmdArg[1].equals("recover-items", ignoreCase = true)
+                && cmdArg[2].equals("confirm", ignoreCase = true)
+            if (id == null || (cmdArg.size != 1 && !acknowledge && !recover)) {
+                sender.sendMessage("Usage: quickshop tradestatus <trade UUID> [acknowledge | recover-items confirm], or quickshop tradestatus list [page]")
                 return
             }
-            if (acknowledge) journal.acknowledge(id, sender.name) else journal.lookup(id).thenApply { record ->
-                record?.toString() ?: "No active or unresolved journal entry for $id."
+            when {
+                acknowledge -> journal.acknowledge(id, sender.name)
+                recover -> journal.recoverItems(id, sender.name)
+                else -> journal.lookup(id).thenApply { record ->
+                    record?.toString() ?: "No active or unresolved journal entry for $id."
+                }
             }
         }
         result.whenComplete { message, failure ->

@@ -148,7 +148,7 @@ class TradeJournal(private val plugin: QuickShop) {
         carried.forEach { (id, line) -> parseRecord(line)?.let { latest[id] = it.second } }
         val unresolved = latest.entries.mapNotNull { (id, record) ->
             val tradeId = runCatching { UUID.fromString(id) }.getOrNull() ?: return@mapNotNull null
-            if (record.get("resolved")?.asBoolean == true || reviewFile(tradeId).isFile) return@mapNotNull null
+            if (record.get("resolved")?.asBoolean == true || hasCompletedReview(tradeId)) return@mapNotNull null
             val stage = record.get("stage")?.asString ?: record.get("kind")?.asString ?: "unknown"
             val settlement = record.get("settlement")?.asString ?: "unknown"
             Triple(tradeId, "$stage / $settlement", record.time())
@@ -179,13 +179,85 @@ class TradeJournal(private val plugin: QuickShop) {
                 addProperty("operator", operator)
                 addProperty("time", System.currentTimeMillis())
             }
-            val temporary = File(review.parentFile, "$id.tmp").toPath()
-            Files.writeString(temporary, gson.toJson(confirmation), StandardCharsets.UTF_8)
-            FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
-            Files.move(temporary, review.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            writeReview(review, confirmation)
             plugin.logger.info("Administrator $operator recorded a manual review of $id.")
             "Recorded the manual review of $id."
         }
+
+    /** 管理者がワールドと経済の実状態を照合した後、確定した預かり品だけを受け取り待ちへ移す。 */
+    internal fun recoverItems(id: UUID, operator: String): CompletableFuture<String> =
+        submit("recover escrow for $id") {
+            val record = lookupNow(id) ?: return@submit "No journal entry for $id."
+            if (record.get("closed")?.asBoolean != true && carried.containsKey(id.toString())) {
+                return@submit "Trade $id is still active."
+            }
+            val review = reviewFile(id)
+            if (review.isFile || record.get("resolved")?.asBoolean == true) {
+                return@submit "Trade $id already has a resolution or a recovery intent. Inspect its record before taking action."
+            }
+            if (record.get("escrowHeld")?.asBoolean != true || record.get("itemsDelivered")?.asBoolean != false ||
+                record.get("inventoryOutcomeUnknown")?.asBoolean != false || record.get("pendingDeliveryIntent")?.asBoolean != false) {
+                return@submit "Trade $id has no confirmed undelivered escrow."
+            }
+            val settlement = record.get("settlement")?.asString
+            val compensation = record.get("compensation")?.asString
+            val paid = when {
+                settlement == "SUCCEEDED" && compensation == "NONE" -> true
+                settlement == "SUCCEEDED" && compensation == "SUCCEEDED" -> false
+                settlement in setOf("NOT_EXECUTED", "FAILED") && compensation == "NONE" -> false
+                else -> return@submit "Trade $id has no confirmed settlement state."
+            }
+            val accountKey = if (paid) {
+                when (record.get("kind")?.asString) {
+                    "PLAYER_BUYS" -> "trader"
+                    "PLAYER_SELLS" -> {
+                        if (record.get("virtualStock")?.asBoolean != false) {
+                            return@submit "An unlimited shop has no stock recipient for this transaction."
+                        }
+                        "shopOwner"
+                    }
+                    else -> return@submit "Trade $id has no supported trade direction."
+                }
+            } else {
+                when (record.get("escrowOrigin")?.asString) {
+                    "SHOP" -> "shopOwner"
+                    "PLAYER" -> "trader"
+                    else -> return@submit "Trade $id has no recorded escrow owner."
+                }
+            }
+            val owner = UUID.fromString(record.get(accountKey).asString)
+            val items = record.getAsJsonArray("escrow")?.map { it.asString }.orEmpty()
+            if (items.isEmpty()) return@submit "Trade $id has no recoverable items."
+            val action = JsonObject().apply {
+                addProperty("trade", id.toString())
+                addProperty("operator", operator)
+                addProperty("time", System.currentTimeMillis())
+                addProperty("action", "RECOVER_ITEMS")
+                addProperty("recipient", owner.toString())
+                addProperty("state", "PENDING")
+            }
+            // 受け取り後に pending から消えても、永続化した実行意図が同じ ID の再実行を防ぐ。
+            writeReview(review, action)
+            savePendingNow(owner, id, items, "administrator escrow recovery")
+            action.addProperty("state", "ENQUEUED")
+            writeReview(review, action)
+            plugin.logger.info("Administrator $operator recovered the escrow of $id for $owner.")
+            "Queued ${items.size} item stacks for $owner from trade $id."
+        }
+
+    private fun hasCompletedReview(id: UUID): Boolean {
+        val review = reviewFile(id)
+        if (!review.isFile) return false
+        return JsonParser.parseString(Files.readString(review.toPath())).asJsonObject.get("state")?.asString != "PENDING"
+    }
+
+    private fun writeReview(review: File, action: JsonObject) {
+        review.parentFile.mkdirs()
+        val temporary = File(review.parentFile, "${review.nameWithoutExtension}.tmp").toPath()
+        Files.writeString(temporary, gson.toJson(action), StandardCharsets.UTF_8)
+        FileChannel.open(temporary, StandardOpenOption.WRITE).use { it.force(true) }
+        Files.move(temporary, review.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
 
     private fun reviewFile(id: UUID) = File(File(unresolvedDirectory, "reviewed"), "$id.json")
 
@@ -234,8 +306,10 @@ class TradeJournal(private val plugin: QuickShop) {
     internal fun recordShutdownDelivery(session: TradeSession, owner: UUID, items: List<String>) {
         val recoveryRecord = session.toJournal()
         recoveryRecord.addProperty("resolved", false)
+        recoveryRecord.addProperty("pendingDeliveryIntent", true)
         val completeRecord = recoveryRecord.deepCopy()
         completeRecord.addProperty("itemsDelivered", true)
+        completeRecord.addProperty("pendingDeliveryIntent", false)
         completeRecord.addProperty("escrowHeld", false)
         completeRecord.addProperty("resolved", !session.needsAttention)
         execute("persist shutdown delivery for trade ${session.id}") {

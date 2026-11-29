@@ -254,6 +254,9 @@ class TradeSession(
     @Volatile
     internal var pendingWrite = false
 
+    @Volatile
+    internal var inventoryOutcomeUnknown = false
+
     fun releaseEscrow() {
         synchronized(lock) { escrowHeld = false }
     }
@@ -285,6 +288,9 @@ class TradeSession(
             addProperty("escrowOrigin", escrowOrigin.name)
             addProperty("escrowHeld", escrowHeld)
             addProperty("itemsDelivered", itemsDelivered)
+            addProperty("inventoryOutcomeUnknown", inventoryOutcomeUnknown)
+            addProperty("pendingDeliveryIntent", pendingWrite)
+            addProperty("virtualStock", snapshot.virtualStock)
             add("escrow", JsonArray().apply { escrowYaml.forEach { add(it) } })
             transaction?.let { transaction ->
                 addProperty("economyStep", transaction.steps.name)

@@ -698,8 +698,8 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             }
             session.stage = TradeStage.ABORTED
             session.note = "server stopped while the trade was in progress"
-            if (session.pendingWrite) session.needsAttention = true
-            if (!session.itemsDelivered && !session.pendingWrite) {
+            if (session.pendingWrite || session.inventoryOutcomeUnknown) session.needsAttention = true
+            if (!session.itemsDelivered && !session.pendingWrite && !session.inventoryOutcomeUnknown) {
                 if (paid == null) {
                     // 誰のものか決められない。預かり品はジャーナルにだけ残し、管理者に任せる
                     session.needsAttention = true
@@ -810,7 +810,9 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             if (session.terminal || session.pendingWrite) return
             session.pendingWrite = true
         }
-        journal.addPendingDurably(owner, session.id, items, reason).whenComplete { _, failure ->
+        journal.recordDurably(session).thenCompose {
+            journal.addPendingDurably(owner, session.id, items, reason)
+        }.whenComplete { _, failure ->
             synchronized(session.lock) {
                 session.pendingWrite = false
                 if (failure == null) {
@@ -882,6 +884,7 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
             synchronized(session.lock) {
                 session.needsAttention = true
                 session.note = "unexpected error: $failure"
+                if (failure is ShopInventoryTransfer.OutcomeUnknown) session.inventoryOutcomeUnknown = true
             }
             if (failure !is ShopInventoryTransfer.OutcomeUnknown && session.escrowHeld &&
                 session.settlement != Settlement.UNKNOWN && session.compensation != Compensation.PENDING) {
