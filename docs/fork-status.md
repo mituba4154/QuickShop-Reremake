@@ -53,7 +53,7 @@ Folia で使える実行契約を確認できないサービスは有料決済�
 
 | 連携 | Folia での状況 |
 |---|---|
-| GriefPrevention | 実装が使うクレームと権限の参照について、リージョン並行利用の契約を確認できていない。既存の保護拒否を維持。[公式リポジトリ](https://github.com/GriefPrevention/GriefPrevention) |
+| GriefPrevention | 実装が使うクレームと権限の参照について、リージョン並行利用の契約を確認できていない。Folia では連携を使わず、設定で有効なら作成・取引を拒否する。Paper 26.3 で 16.18.8 の連携登録を確認。[公式リポジトリ](https://github.com/GriefPrevention/GriefPrevention) |
 | PlotSquared | 既存連携が参照するフラグ操作の安全性は未検証。Folia 対応 PR は未マージ。[Folia 対応 PR](https://github.com/IntellectualSites/PlotSquared/pull/4009) |
 | Factions | FactionsUUID の Board とプレイヤー情報を参照する既存フックは未検証。[FactionsUUID](https://github.com/drtshock/Factions) |
 | FabledSkyblock | 既存連携が参照する島マネージャーに対し、安全な並行実行契約は未確認。[公開マニュアル](https://songoda-reborn.com/plugins/fabledskyblock/wiki) |
@@ -62,7 +62,7 @@ Folia で使える実行契約を確認できないサービスは有料決済�
 | LWC | 既存の保護参照には同期 DB アクセスがある。設定で有効にした LWC が稼働中の Folia では作成・取引を拒否する。[LWC Extended](https://github.com/pop4959/LWCX) |
 | BlocksHub | Folia では有効な保護連携を判定できない場合に作成・取引を拒否する。Paper で UUID を使う公開 API のワールド名・ワールド UUID の両形式を扱う。[BlocksHub API](https://github.com/SBPrime/BlocksHub/blob/master/BlocksHub-API/src/main/java/org/primesoft/blockshub/IBlocksHubApi.java) |
 | ClearLag | 実アイテムの削除フックの Folia 対応は未検証 |
-| OpenInv | Paper の既存 OpenInv 連携に加え、Folia のオンライン所有者はショップとは別のリージョンにいても公開 EnderChest API で在庫を扱う。実クライアントによる操作は未検証。Folia のオフライン所有者は未対応。[OpenInv #399](https://github.com/Jikoo/OpenInv/issues/399) · [修正 PR](https://github.com/Jikoo/OpenInv/pull/400) |
+| OpenInv | Paper のオンライン所有者は公開 `Player#getEnderChest`、オフライン所有者は OpenInv の公開 API で扱い、在庫を変更した段階の直後に `Player#saveData` で保存する。Folia のオンライン所有者は、ショップとは別のリージョンにいても EntityScheduler 上で公開 EnderChest API を使う。Folia のオフライン所有者は拒否する（OpenInv 5.3.5 は `folia-supported` を宣言するが、オフライン読み込みは呼び出し元のティックスレッドで内部の PlayerManager を直接使い、複数リージョンからの同時利用の契約が示されていない）。OpenInv 4.4.0（Paper 1.20.1）と 5.3.5（Paper 26.3）で連携の初期化を確認。実クライアントでの取引は未検証 |
 | Vault 系 | Paper で EssentialsX、Paper・Folia 26.3 で ExyliaEconomy と VaultUnlocked の起動を確認。Folia 26.3 で OpenEco 1.7.0 の非同期サービス選択を確認。入出金の実操作と障害時の動作は未検証 |
 | TheNewEconomy 0.1.1・GemsEconomy | 既存アダプターあり。Folia での実行契約と入出金は未検証 |
 | Towny | 提供元は Folia 向けの記述子を公開している。QuickShop の保護判定の実操作は未検証。[記述子](https://github.com/TownyAdvanced/Towny/blob/master/Towny/src/main/resources/plugin.yml) |
@@ -73,7 +73,7 @@ Folia で使える実行契約を確認できないサービスは有料決済�
 
 | 指摘 | 対応 |
 |---|---|
-| N-10 | 削除返金の口座・金額・取引 ID を経済キュー投入前に永続化する。未実行と結果不明を記録する。停止後の照合・返金は管理者が行う |
+| N-10 | 削除返金の口座・金額・取引 ID を経済キュー投入前に永続化する。停止で未実行になった返金は、次回起動時にショップが存在せず経済サービスが同じなら自動で実行する。結果不明は管理者が照合・返金する |
 | N-11 | 待機上限と非同期監視を維持し、VaultUnlocked の Future が期限を過ぎた場合は実際の完了までプロバイダーへの新規受付を止める。永久停止した同期呼び出しの中断はできない |
 | N-12 | 取引ジャーナルのディレクトリに OS のファイルロックを設定する。初期化に失敗したときもファイルロックを解放する。破損したジャーナルを隔離して保持する。ファイルロックが正常に働くファイルシステムを前提とする。データフォルダの複数サーバー共有は運用対象外 |
 | N-13 | BlocksHub の公開オーバーロードを確認して対応。API 非互換時は保護判定を拒否。対象バージョンを入れた実サーバーでの作成・取引は未検証 |
@@ -86,21 +86,21 @@ Folia で使える実行契約を確認できないサービスは有料決済�
 | F-02 | 実装・実操作は未検証。ショップ座標を予約し、看板側の確認後に作成費と登録を処理する |
 | F-03 | 実装・実操作は未検証。看板側で生成・更新・撤去し、作成失敗時に生成した看板を復元する |
 | F-04 | 実装と起動確認。VaultUnlocked の公開 AsyncEconomy 契約を利用する。OpenEco 1.7.0 で経路の選択を確認し、資産操作は未検証 |
-| F-05 | 一部対応。Paper の同期 Vault と非同期 VaultUnlocked を区別する。同期 Folia のプロバイダー別経路は未実装 |
+| F-05 | Paper の同期 Vault と非同期 VaultUnlocked を区別する。Folia で同期 API を安全に呼ぶ経路が確認できない構成（同期 Vault プロバイダー、TheNewEconomy・GemsEconomy の直接アダプター）は決済を拒否する。プロバイダー別の同期 Folia 経路は、実行契約を確認できたものが無いため実装していない |
 | F-06 | 一部対応。待機上限、応答期限、受付停止、サービス登録解除を処理する。停止した同期呼び出しを強制中断できない |
-| F-07 | 一部対応。未解決一覧、照合、条件付きの商品復旧を追加した。通貨の管理者返金コマンドと異常終了後の自動復旧は未実装 |
-| F-08 | 一部対応。作成費・削除返金を記録し、停止時の受け取り待ちを終えてから完了状態を保存する。実取引中の停止は未検証 |
-| F-09 | 一部対応。Folia のオンライン所有者は別リージョンでも公開 API を使う。実操作は未検証。オフラインの経路は未実装 |
-| F-10 | 未完了。LWC と BlocksHub の安全側の扱いを維持。各外部連携の実操作は未検証 |
+| F-07 | 実装。未解決一覧の状態絞り込み、決済結果の確認、確認トークン付きの通貨返金、操作履歴の永続化、起動時の区分と自動復旧を追加した。詳細は [取引記録と資産の照合](trade-recovery.md)。実取引を伴う異常終了からの復旧は未検証 |
+| F-08 | 作成費・削除返金・維持費を記録し、記録の書き出し後に徴収する。停止時の受け取り待ちを終えてから完了状態を保存する。実取引中の停止は未検証 |
+| F-09 | 実装。Paper のオフライン所有者は OpenInv で扱い、変更直後に保存する。Folia のオンライン所有者は別リージョンでも公開 API を使い、オフライン所有者は拒否する。実操作は未検証 |
+| F-10 | 保護判定の例外・API の解決失敗を拒否として扱う（LWC を含む）。判定結果はキャッシュしない。Folia で安全な経路を確認できない連携は無効にし、設定で有効なら作成・取引を拒否する。各外部連携の実操作は未検証 |
 | F-11 | 起動確認。NegiLib あり・なしで起動した。GUI 入力と切断・移動時の挙動は実クライアントで未検証 |
 | F-12 | 一部確認。PacketEvents あり・なしで起動した。実ワールドの表示と動的な無効化は未検証 |
 | F-13 | 一部対応。同期作成の契約、税の非同期経路、検索・イベントの所有権を [API のスレッド契約](api-threading.md) に記録した |
-| F-14 | 一部対応。`/qs reload` は非同期読取とグローバルリージョンでの適用を行う。全モジュールの競合は未検証 |
+| F-14 | `/qs reload` は非同期で解析・検証し、不正な値や解析失敗では現在の設定を保つ。反映やモジュールの再読み込みに失敗した場合は元の設定へ戻す。再起動が必要な設定の変更を警告する。データベースの再初期化は行わない |
 | F-15 | 一部対応。ショップ作成の SQL 入力をスナップショット化し、破損在庫のバックアップを非同期化した。MySQL・旧データの移行は未検証 |
-| F-16 | 一部修正。N-10〜N-13 と不明な在庫更新を扱った。全コードの監査は未完了 |
+| F-16 | 全パッケージを確認し、一括コマンドの段階的な振り分け、`/qs clean` の誤削除、維持費の無制限なタスク生成を修正した。結果は [パッケージ別監査](folia-audit.md) |
 | F-17 | 完了。標準 Maven ビルドをローカルと CI で採用。旧テストの互換性制約は明示プロファイルに残る |
 | F-18 | 未解決。手動実行が利用でき、`push` 起点の実行は確認できない |
-| F-19 | 一部整理。`Thread.sleep` による待機と旧 CI テスト指定を取り除いた。依存関係全体の棚卸しは未完了 |
+| F-19 | `dependency:analyze` で確認し、OpenInv・AdvancedRegionMarket を API モジュールの宣言に置き換え、使われていない SQLite テストドライバーを削除した。同梱クラスは Java 17（major 61）以下 |
 | F-20 | 一部対応。ライセンス資料を JAR に残す。正式配布と依存ライブラリの個別条件の確定は保留 |
 
 ## 確認記録
