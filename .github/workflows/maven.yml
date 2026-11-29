@@ -24,8 +24,8 @@ jobs:
           java-version: '25'
           distribution: temurin
           cache: maven
-      - name: Build and run Paper-independent tests
-        run: mvn --batch-mode --no-transfer-progress -Dtest=ListenerContainerTest,InteractUtilTest,UtilTest clean package
+      - name: Run the standard Maven build
+        run: mvn --batch-mode --no-transfer-progress clean package
       # 配布用 JAR が生成され、必須の記述子が入っていることだけを確認する（ライセンス確定まで Artifact へは上げない）
       - name: Verify the distribution JAR
         run: |
