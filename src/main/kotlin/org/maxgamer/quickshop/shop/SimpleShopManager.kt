@@ -531,6 +531,21 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         getShops(loc.world.name, loc.blockX shr 4, loc.blockZ shr 4)?.remove(loc, shop)
     }
 
+    /** ワールドが読み込まれていない間に削除したショップの看板を、チャンクの読み込み時に撤去する */
+    val pendingSignCleanup = PendingSignCleanup(plugin).also { it.load() }
+
+    /**
+     * ワールドが読み込まれていないショップの登録されたワールド名（Location からは取れないため登録表から探す）。
+     * 見つからなければ null。
+     */
+    internal fun registeredWorldOf(shop: Shop): String? =
+        shops.entries.firstOrNull { (_, chunks) -> chunks.values.any { inChunk -> inChunk.values.any { it === shop } } }?.key
+
+    /** 未ロードのワールドのショップを、ブロックに触れずに登録表から外す */
+    internal fun removeFromUnloadedWorld(world: String, shop: Shop) {
+        shops[world]?.values?.forEach { inChunk -> inChunk.entries.removeIf { it.value === shop } }
+    }
+
     /**
      * Get a players all shops.
      *

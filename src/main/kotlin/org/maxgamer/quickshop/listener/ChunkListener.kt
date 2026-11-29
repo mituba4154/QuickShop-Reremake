@@ -40,6 +40,13 @@ class ChunkListener(plugin: QuickShop) : AbstractQSListener(plugin) {
             return
         }
         val chunk = e.chunk
+        // 未ロードのワールドで削除したショップの看板が残っていれば、チャンクを所有するリージョンで撤去する
+        val cleanup = (plugin.shopManager as? org.maxgamer.quickshop.shop.SimpleShopManager)?.pendingSignCleanup
+        if (cleanup != null && cleanup.hasPending) {
+            Bukkit.getRegionScheduler().runDelayed(plugin, chunk.world, chunk.x, chunk.z, {
+                if (plugin.isEnabled && chunk.isLoaded) cleanup.onChunkLoad(chunk)
+            }, 1)
+        }
         if (plugin.shopManager.getShops(chunk) == null) {
             return
         }

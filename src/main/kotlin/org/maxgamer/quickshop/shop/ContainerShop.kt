@@ -424,6 +424,35 @@ open class ContainerShop : Shop {
         }
     }
 
+    /**
+     * ワールドが読み込まれていない間の削除。ブロック（看板）に触れずにメモリと DB から削除し、看板の撤去は
+     * [PendingSignCleanup] でチャンクの読み込み時に行う。ショップのワールド名は登録表から取る。
+     * 削除返金はワールドが無いと経済処理を呼べないため行わず、SEVERE で記録する。
+     */
+    internal fun deleteInUnloadedWorld(): Boolean {
+        val manager = plugin.shopManager as SimpleShopManager
+        val world = manager.registeredWorldOf(this) ?: return false
+        if (deleted || !deleting.compareAndSet(false, true)) return false
+        try {
+            if (Util.fireCancellableEvent(ShopDeleteEvent(this, false))) return false
+            deleted = true
+            loaded = false
+            val x = location.blockX
+            val y = location.blockY
+            val z = location.blockZ
+            manager.removeFromUnloadedWorld(world, this)
+            plugin.databaseHelper.removeShop(world, x, y, z)
+            manager.pendingSignCleanup.add(world, x, y, z)
+            if (plugin.config.getBoolean("shop.refund") && plugin.config.getDouble("shop.cost") != 0.0) {
+                plugin.logger.severe("The shop at $world($x, $y, $z) was deleted while its world was unloaded; the deletion refund " +
+                    "for $owner was not paid because the economy needs the world. Refund it by hand if required.")
+            }
+            return true
+        } finally {
+            deleting.set(false)
+        }
+    }
+
     private fun refundOnDeletion() {
         val cost = plugin.config.getDouble("shop.cost")
         if (cost == 0.0) return

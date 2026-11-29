@@ -136,6 +136,15 @@ private const val SHOP_BATCH_PER_TICK = 64
 
 /** ショップを所有するスレッドで、まだ削除されていなければ削除する。 */
 internal fun QuickShop.deleteOnShopThread(shop: Shop) {
+    // ワールドが読み込まれていなければ、看板に触れずに削除し、看板の撤去はチャンクの読み込み時に行う
+    if (!shop.location.isWorldLoaded && shop is org.maxgamer.quickshop.shop.ContainerShop) {
+        Bukkit.getGlobalRegionScheduler().execute(this) {
+            if (!shop.isDeleted && !shop.deleteInUnloadedWorld()) {
+                logger.warning("Could not delete the shop $shop in an unloaded world.")
+            }
+        }
+        return
+    }
     runOnShopThread(shop) {
         if (!shop.isDeleted) {
             shop.delete()
