@@ -787,6 +787,10 @@ class TradeCoordinator(private val plugin: QuickShop, private val manager: Simpl
                     } else if (!session.snapshot.virtualStock) {
                         pendingTarget = session.snapshot.owner
                         pendingItems = session.escrowYaml
+                    } else {
+                        // 在庫を数えない無制限ショップは、成立した取引と同じく品物を消費する。記録に残す
+                        session.releaseEscrow()
+                        session.delivered(GoodsDestination.CONSUMED)
                     }
                 } else if (paid && session.legacyTransfer) {
                     session.needsAttention = true

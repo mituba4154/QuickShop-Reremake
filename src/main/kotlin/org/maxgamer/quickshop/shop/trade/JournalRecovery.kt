@@ -217,7 +217,12 @@ object JournalRecovery {
                         "(quickshop tradestatus $id settlement <succeeded|failed> confirm)."
                 }
                 if (settlement != "SUCCEEDED") return null to "Trade $id has no confirmed successful payment ($settlement)."
-                if (record.text("compensation") == "SUCCEEDED") return null to "The payment of trade $id was already reversed."
+                when (record.text("compensation")) {
+                    "SUCCEEDED" -> return null to "The payment of trade $id was already reversed."
+                    // 取り消しの途中で止まった記録は、口座がどこまで戻ったかを示さない
+                    "PENDING" -> return null to "A reversal of trade $id was in progress when it was recorded. Check the balances " +
+                        "with the economy service and use acknowledge after correcting them."
+                }
                 val payerSide = if (record.text("kind") == "PLAYER_BUYS") "TRADER" else "SHOP"
                 val goodsTo = record.text("goodsTo") ?: return null to "Trade $id does not record where the items went (older record)."
                 if (goodsTo == payerSide || (payerSide == "SHOP" && goodsTo == "CONSUMED")) {

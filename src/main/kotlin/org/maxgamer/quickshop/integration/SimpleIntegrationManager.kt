@@ -59,6 +59,9 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
      */
     private val blockedOnFolia: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** 設定で有効にしたのに登録できなかった保護連携。判定できないので、その間は作成・取引を拒否する */
+    private val failedToRegister: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     override val integrationMap: Map<String, IntegratedPlugin>
         get() = Collections.unmodifiableMap(registered)
 
@@ -72,8 +75,15 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
                 && plugin.config.getBoolean("integration." + pluginName.lowercase(Locale.ROOT) + ".enable")) {
                 try {
                     register(integrationClass)
+                    failedToRegister.remove(pluginName)
                 } catch (exception: Exception) {
-                    plugin.logger.log(Level.WARNING, "Failed to register integration $pluginName!", exception)
+                    failedToRegister.add(pluginName)
+                    plugin.logger.log(Level.SEVERE, "Failed to register integration $pluginName; shop creation and trading " +
+                        "are denied until it loads or integration.${pluginName.lowercase(Locale.ROOT)}.enable is false.", exception)
+                } catch (error: LinkageError) {
+                    failedToRegister.add(pluginName)
+                    plugin.logger.log(Level.SEVERE, "The $pluginName API is incompatible; shop creation and trading " +
+                        "are denied until integration.${pluginName.lowercase(Locale.ROOT)}.enable is false.", error)
                 }
             }
         }
@@ -170,6 +180,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
             unregister(integratedPlugin)
         }
         blockedOnFolia.clear()
+        failedToRegister.clear()
     }
 
     /**
@@ -191,6 +202,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     /** 連携先プラグインが無効になったら、守るべき保護も無くなるので Folia での拒否を解く */
     fun onTargetPluginDisabled(pluginName: String) {
         blockedOnFolia.remove(pluginName)
+        failedToRegister.remove(pluginName)
     }
 
     fun callIntegrationsLoad(stage: IntegrateStage) {
@@ -213,11 +225,13 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
 
     internal fun canCreateWithoutPlayer(): Result {
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
+        failedToRegister.firstOrNull()?.let { return Result(it) }
         return registered.values.firstOrNull()?.let { Result(it.name) } ?: Result.SUCCESS
     }
 
     fun callIntegrationsCanCreate(player: Player, location: Location): Result {
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
+        failedToRegister.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
             if (!checked(integratedPlugin, "create") { integratedPlugin.canCreateShopHere(player, location) }) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)
@@ -246,6 +260,7 @@ class SimpleIntegrationManager(plugin: QuickShop) : QuickShopInstanceHolder(plug
     fun callIntegrationsCanTrade(player: Player, location: Location): Result {
         plugin.permissionChecker.unavailableFoliaProtection()?.let { return Result(it) }
         blockedOnFolia.firstOrNull()?.let { return Result(it) }
+        failedToRegister.firstOrNull()?.let { return Result(it) }
         for (integratedPlugin in registered.values) {
             if (!checked(integratedPlugin, "trade") { integratedPlugin.canTradeShopHere(player, location) }) {
                 Util.debugLog("Cancelled by " + integratedPlugin.name)

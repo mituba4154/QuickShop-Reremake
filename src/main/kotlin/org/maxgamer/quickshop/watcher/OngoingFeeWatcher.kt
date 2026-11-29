@@ -85,7 +85,13 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
                 Bukkit.getRegionScheduler().execute(plugin, location) {
                     if (!shop.isDeleted && (!shop.isUnlimited || !ignoreUnlimited)) {
                         inFlight.incrementAndGet()
-                        charge(shop, location, cost, allowLoan)
+                        try {
+                            charge(shop, location, cost, allowLoan)
+                        } catch (failure: RuntimeException) {
+                            // 同期部分で例外が出た場合は、経済処理を始めていないので件数だけ戻す
+                            finished()
+                            warnings.sendWarn("Could not charge the ongoing fee for the shop at $location: $failure")
+                        }
                     }
                 }
             } catch (failure: RuntimeException) {
@@ -208,8 +214,8 @@ class OngoingFeeWatcher(private val plugin: QuickShop) : Runnable {
                 failure != null || transaction?.hasUnreconciledFailure == true -> "UNKNOWN"
                 else -> "FAILED"
             }
-            // 未実行・失敗（何も変わっていない）・成功は確定。不明だけが照合を要する
-            journal.record(record(state, transaction?.toJournal(), state != "UNKNOWN"))
+            // 未実行・失敗（何も変わっていない）・成功は確定。不明だけが照合を要する。結果も書き出しを待つ
+            if (plugin.isEnabled) journal.recordDurably(record(state, transaction?.toJournal(), state != "UNKNOWN"))
             if (state != "SUCCEEDED") {
                 warnings.sendWarn("Could not charge the ongoing shop fee $id ($state): ${transaction?.lastError ?: failure}")
             }

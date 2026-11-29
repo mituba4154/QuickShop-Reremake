@@ -98,7 +98,8 @@ internal fun QuickShop.runOnShopThread(shop: Shop, action: () -> Unit) {
     }
     try {
         when {
-            !location.isWorldLoaded -> if (Bukkit.isPrimaryThread()) task.run() else Bukkit.getGlobalRegionScheduler().execute(this, task)
+            // Folia の isPrimaryThread はどのリージョンスレッドでも真になるので、その場では実行しない
+            !location.isWorldLoaded -> Bukkit.getGlobalRegionScheduler().execute(this, task)
             Bukkit.isOwnedByCurrentRegion(location) -> task.run()
             else -> Bukkit.getRegionScheduler().execute(this, location, task)
         }
