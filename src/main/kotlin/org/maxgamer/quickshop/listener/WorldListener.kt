@@ -29,6 +29,7 @@ import org.bukkit.event.world.WorldUnloadEvent
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.shop.Shop
 import org.maxgamer.quickshop.api.shop.ShopChunk
+import org.maxgamer.quickshop.util.Util
 import org.maxgamer.quickshop.util.reload.ReloadResult
 import org.maxgamer.quickshop.util.reload.ReloadStatus
 import java.util.concurrent.ConcurrentHashMap
@@ -64,7 +65,7 @@ class WorldListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         // This is a workaround, because I don't get parsed chunk events when a
         // world first loads....
         // So manually tell all of these shops they're loaded.
-        for (chunk in world.loadedChunks) {
+        for (chunk in loadedChunksOrEmpty(world)) {
             runInChunkRegion(chunk) {
                 plugin.shopManager.getShops(chunk)?.values?.forEach { it.onLoad() }
             }
@@ -77,7 +78,7 @@ class WorldListener(plugin: QuickShop) : AbstractQSListener(plugin) {
         // This is a workaround, because I don't get parsed chunk events when a
         // world unloads, I think...
         // So manually tell all of these shops they're unloaded.
-        for (chunk in e.world.loadedChunks) {
+        for (chunk in loadedChunksOrEmpty(e.world)) {
             runInChunkRegion(chunk) {
                 plugin.shopManager.getShops(chunk)?.values?.forEach { shop ->
                     if (shop.isLoaded) { // Don't unload already unloaded shops.
@@ -106,4 +107,15 @@ class WorldListener(plugin: QuickShop) : AbstractQSListener(plugin) {
      * @return Reloading success
      */
     override fun reloadModule(): ReloadResult = ReloadResult.builder().status(ReloadStatus.SUCCESS).build()
+
+    /**
+     * 読み込み済みチャンクの一覧。Folia では全体走査の API が非対応として例外を出すことがあるので、その場合は空を返し、
+     * 各チャンクの読み込み・解放イベント（所有リージョンで発火する）の処理に任せる。
+     */
+    private fun loadedChunksOrEmpty(world: org.bukkit.World): Array<org.bukkit.Chunk> = try {
+        world.loadedChunks
+    } catch (failure: UnsupportedOperationException) {
+        Util.debugLog("World#getLoadedChunks is unavailable on this server: ${failure.message}")
+        emptyArray()
+    }
 }
