@@ -329,8 +329,9 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>com.github.Jikoo</groupId>
-            <artifactId>OpenInv</artifactId>
+            <!-- 使うのは公開 API（IOpenInv）だけ -->
+            <groupId>com.github.Jikoo.OpenInv</groupId>
+            <artifactId>openinvapi</artifactId>
             <version>4.1.8</version>
             <scope>provided</scope>
         </dependency>
@@ -369,13 +370,6 @@
                     <groupId>org.jetbrains</groupId>
                 </exclusion>
             </exclusions>
-        </dependency>
-        <!-- Database lib for testing-->
-        <dependency>
-            <groupId>org.xerial</groupId>
-            <artifactId>sqlite-jdbc</artifactId>
-            <version>3.53.1.0</version>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.papermc.paper</groupId>
@@ -478,8 +472,9 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>com.github.alex9849</groupId>
-            <artifactId>advanced-region-market</artifactId>
+            <!-- 使うのは公開 API のモジュールだけ（集約成果物は Minecraft 版ごとのアダプターも引き込む） -->
+            <groupId>com.github.alex9849.advanced-region-market</groupId>
+            <artifactId>advancedregionmarket</artifactId>
             <version>3.5.4</version>
             <scope>provided</scope>
         </dependency>
