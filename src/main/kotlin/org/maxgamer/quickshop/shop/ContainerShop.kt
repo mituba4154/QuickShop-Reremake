@@ -1079,25 +1079,17 @@ open class ContainerShop : Shop {
             Util.ensureThread(false)
             val state = location.block.getState(false)
             var inv: Inventory? = null
-            val openInvPlugin = plugin.openInvPlugin
-            if (state.type == Material.ENDER_CHEST && (Util.isFolia() || openInvPlugin != null)) {
-                if (Util.isFolia()) {
-                    // オンライン本人の公開 EnderChest API は、そのプレイヤーを所有するスレッドでのみ呼ぶ。
-                    val online = Bukkit.getPlayer(owner) ?: return null
-                    if (!Bukkit.isOwnedByCurrentRegion(online) || !online.isOnline) return null
-                    inv = online.enderChest
-                } else {
-                    try {
-                        val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
-                        val openInv = openInvPlugin as IOpenInv
-                        val player = openInv.loadPlayer(offlinePlayer)
-                        if (player != null) inv = openInv.getSpecialEnderChest(player, offlinePlayer.isOnline).bukkitInventory
-                    } catch (exception: Exception) {
-                        Util.debugLog(exception.message.orEmpty())
-                        return null
-                    }
-                }
-                if (inv == null) return null
+            if (state.type == Material.ENDER_CHEST) {
+                // エンダーチェストは所有者の在庫。見つからない（オフライン・別スレッド・OpenInv 無し）場合は
+                // 取引できないだけで、無効なコンテナとして削除しない
+                val online = Bukkit.getPlayer(owner)?.takeIf { it.isOnline }
+                inv = when {
+                    // オンライン本人の公開 EnderChest API は、そのプレイヤーを所有するスレッドでのみ呼ぶ
+                    online != null -> if (!Util.isFolia() || Bukkit.isOwnedByCurrentRegion(online)) online.enderChest else null
+                    // Folia ではオフラインのプレイヤーデータを安全に読み書きする公開 API が無い
+                    Util.isFolia() -> null
+                    else -> offlineEnderChest()
+                } ?: return null
             }
             if (inv == null) {
                 val holder = state as? InventoryHolder
@@ -1120,7 +1112,49 @@ open class ContainerShop : Shop {
                 else unavailable()
             }, unavailable)
         } else {
-            inventory?.let(accept) ?: unavailable()
+            val inventory = inventory ?: return unavailable()
+            accept(inventory)
+            if (location.block.type == Material.ENDER_CHEST) saveOfflineEnderChest()
+        }
+    }
+
+    /** OpenInv が導入されていない場合は、その API クラスに触れずに null を返す */
+    private fun openInvApi(): IOpenInv? {
+        val openInvPlugin = plugin.openInvPlugin ?: return null
+        return try {
+            openInvPlugin as? IOpenInv
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
+    /** Paper でオフライン所有者のエンダーチェストを OpenInv の公開 API で読み込む */
+    private fun offlineEnderChest(): Inventory? {
+        val openInv = openInvApi() ?: return null
+        return try {
+            val offlinePlayer = PlayerFinder.findOfflinePlayerByUUID(owner)
+            val player = openInv.loadPlayer(offlinePlayer) ?: return null
+            openInv.getSpecialEnderChest(player, false).bukkitInventory
+        } catch (exception: Exception) {
+            Util.debugLog(exception.message.orEmpty())
+            null
+        }
+    }
+
+    /**
+     * オフライン所有者のエンダーチェストを変更した直後に、Bukkit の公開 API でプレイヤーデータを保存する。
+     * OpenInv は読み込んだプレイヤーをキャッシュが外れるときにしか保存しないため、その前に停止すると変更が失われる。
+     * 保存できなかった場合も OpenInv のキャッシュには変更が残るが、異常終了時の保存は保証できないので SEVERE で残す。
+     */
+    private fun saveOfflineEnderChest() {
+        if (Bukkit.getPlayer(owner)?.isOnline == true) return
+        val openInv = openInvApi() ?: return
+        try {
+            val player = openInv.loadPlayer(PlayerFinder.findOfflinePlayerByUUID(owner)) ?: return
+            if (!player.isOnline) player.saveData()
+        } catch (failure: Exception) {
+            plugin.logger.log(Level.SEVERE, "Could not save the offline ender chest of $owner after a trade at $location; " +
+                "the change stays in OpenInv's cache but may be lost if the server stops abnormally.", failure)
         }
     }
 
