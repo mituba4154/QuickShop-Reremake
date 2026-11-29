@@ -32,6 +32,14 @@ internal class VaultAsyncBridge private constructor(
     private val withdrawMethod = api.getMethod("withdraw", String::class.java, UUID::class.java, BigDecimal::class.java)
     private val transactionSuccess = api.classLoader.loadClass("net.milkbowl.vault2.economy.EconomyResponse")
         .getMethod("transactionSuccess")
+    private val nativeTransfer = if (registration.plugin.pluginMeta.version == "1.7.0" &&
+        provider.javaClass.name == "dev.alexisbinh.openeco.economy.OpenEcoAsyncEconomy" &&
+        provider.javaClass.classLoader === registration.plugin.javaClass.classLoader) {
+        // OpenEco 1.7.0 は両口座を確保し、残高・上限の確認を終えてから両方を更新する。
+        api.getMethod("transfer", String::class.java, UUID::class.java, UUID::class.java, BigDecimal::class.java)
+    } else null
+
+    internal data class Transfer(val succeeded: Boolean, val error: String?)
 
     fun isCurrent(services: ServicesManager): Boolean =
         registration.plugin.isEnabled && services.getRegistrations(registration.service).any { it === registration }
@@ -55,6 +63,21 @@ internal class VaultAsyncBridge private constructor(
             "VaultUnlocked returned no transaction response"
         }
         return transactionSuccess.invoke(response) == true
+    }
+
+    fun transfer(pluginName: String, from: UUID, to: UUID, amount: Double): Transfer? {
+        val method = nativeTransfer ?: return null
+        check(!Bukkit.isPrimaryThread()) { "VaultUnlocked futures must be awaited off the tick thread" }
+        val response = requireNotNull(await(method.invoke(provider, pluginName, from, to, BigDecimal.valueOf(amount)))) {
+            "VaultUnlocked returned no transfer response"
+        }
+        val type = method.declaringClass.classLoader.loadClass("net.milkbowl.vault2.economy.MultiEconomyResponse")
+        val result = type.getMethod("type").invoke(response) as Enum<*>
+        return when (result.name) {
+            "SUCCESS" -> Transfer(true, null)
+            "FAILURE" -> Transfer(false, type.getMethod("errorMessage").invoke(response) as String?)
+            else -> error("Unexpected result of the provider's native transfer: ${result.name}")
+        }
     }
 
     private fun await(value: Any?): Any? {

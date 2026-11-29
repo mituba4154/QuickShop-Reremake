@@ -60,6 +60,7 @@ open class EconomyTransaction(
     @field:JsonUtil.Hidden
     val core: EconomyCore
     private val vaultProvider: Economy_Vault.ProviderBinding?
+    private var nativeTransferCompleted = false
 
     val actualAmount: Double
 
@@ -215,6 +216,14 @@ open class EconomyTransaction(
                 }
             }
             steps = TransactionSteps.WITHDRAW
+            if (core is Economy_Vault && from != null && to != null && from != to && !allowLoan && tax == 0.0) {
+                val transfer = core.transfer(from, to, amount)
+                if (transfer != null) {
+                    nativeTransferCompleted = transfer.succeeded
+                    lastError = transfer.error
+                    return if (transfer.succeeded) CommitOutcome.SUCCESS else CommitOutcome.FAILED
+                }
+            }
             if (from != null && !core.withdraw(from, amount, world, currency)) {
                 lastError = "Failed to withdraw $amount from player $from account. LastError: ${core.lastError}"
                 return CommitOutcome.FAILED
@@ -280,6 +289,16 @@ open class EconomyTransaction(
         (steps == TransactionSteps.TAX || steps == TransactionSteps.DONE) && to != null && actualAmount > 0.0
 
     private fun rollbackLocked(continueWhenFailed: Boolean, rollbackSteps: MutableList<RollbackSteps>) {
+        if (nativeTransferCompleted) {
+            if (!withdrawalRefunded && compensate("reverse native transfer") {
+                    requireNotNull((core as Economy_Vault).transfer(requireNotNull(to), requireNotNull(from), amount)).succeeded
+                }) {
+                withdrawalRefunded = true
+                depositReclaimed = true
+                rollbackSteps.add(RollbackSteps.ROLLBACK_DONE)
+            }
+            return
+        }
         val taxAccount = taxer
         if (taxDeposited && !taxReclaimed && taxAccount != null) {
             taxReclaimed = compensate("reclaim tax") { core.withdraw(taxAccount, tax, world, currency) }

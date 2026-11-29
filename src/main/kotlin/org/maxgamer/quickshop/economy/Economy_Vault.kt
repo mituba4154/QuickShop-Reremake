@@ -97,6 +97,9 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     private fun jobBinding(): ProviderBinding? = economyJob.get()?.also(::requireBinding)
 
+    internal fun transfer(from: UUID, to: UUID, amount: Double): VaultAsyncBridge.Transfer? =
+        jobBinding()?.asynchronous?.transfer(plugin.name, from, to, amount)
+
     @Volatile
     override var lastError: String? = null
         private set
