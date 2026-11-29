@@ -105,21 +105,48 @@ Folia で使える実行契約を確認できないサービスは有料決済�
 
 ## 確認記録
 
-同一の `QuickShop.jar` を各環境へ配置し、コンソールの `Done` と QuickShop の停止処理を確認した。Folia に互換レイヤーは導入していない。未解決取引の一覧、存在しない取引 ID の照会、設定再読み込みはコンソールから実行した。JAR は 5,485,586 バイトで、SHA-256 は `e6fb1bdaf58971ba26868d2467e08ad2519f7a8e986f3f10b971efbfca8a637d` である。
+コミット `9917ce6ec` からビルドした同一の `QuickShop.jar` を各環境へ配置し、Java 25 で起動・停止した。JAR は 5,543,002 バイトで、SHA-256 は `f0e09d5a8e937656ecd5e2f10e66323546e2cf86fe02d69a2ea719fde2029ab5` である。Folia に互換レイヤーは導入していない。
 
-| 環境 | NegiLib 1.22 | PacketEvents | 起動・停止 |
-|---|---|---|---|
-| Paper 1.20.1 build 196（Java 17） | なし | なし | 確認 |
-| Paper 1.20.1 build 196（Java 17） | あり | あり | 確認 |
-| Paper 1.20.6 build 151（Java 25） | なし | なし | 確認 |
-| Paper 26.3 build 265（Java 25） | なし | あり | 確認 |
-| Paper 26.3 build 265（Java 25） | あり | あり | 確認 |
-| Folia 26.3 build 29（Java 25） | なし | なし | 確認 |
-| Folia 26.3 build 29（Java 25） | あり | あり | 確認 |
-| Paper 1.20.1 build 196、Vault 1.7.3・EssentialsX（Java 17） | なし | なし | 確認 |
-| Folia 26.3 build 29、VaultUnlocked 2.20.3・OpenEco 1.7.0（Java 25） | なし | なし | 確認 |
+起動完了のメッセージだけでは判断していない。各構成で次を確認した。
 
-ここでいう起動・停止はコンソールで確認したものである。Java Edition・Bedrock Edition クライアントからのショップ作成、売買、GUI 操作、リージョン間の取引、ワールド移動後の表示は未検証である。サーバー稼働中に QuickShop だけを無効化した場合の Folia 上の GUI 終了、既存データからの移行、MySQL、異常終了からの復旧、負荷時の挙動も未検証である。すべてのコマンド、外部連携、設定再読み込みを含む Folia の所有権監査は継続課題である。
+- QuickShop の有効化（`QuickShop Loaded`）
+- 経済サービスの選択
+- NegiLib・PacketEvents・OpenInv・GriefPrevention の初期化
+- 起動時の取引記録の区分
+- 停止処理
+- QuickShop 由来の `ERROR`・例外と、スレッド所有権違反のメッセージが無いこと
+
+| 環境 | NegiLib 1.22 | PacketEvents | 経済 | その他 | 結果 |
+|---|---|---|---|---|---|
+| Paper 1.20.1 build 196 | あり | あり | EssentialsX（同期）・VaultUnlocked | | 起動・停止を確認 |
+| Paper 1.20.1 build 196 | なし | なし | EssentialsX・VaultUnlocked | | 起動・停止を確認。PacketEvents なしで実表示へ切り替え |
+| Paper 1.20.1 build 196 | なし | なし | EssentialsX・Vault 1.7.3 | | 起動・停止を確認 |
+| Paper 1.20.1 build 196 | あり | あり | EssentialsX・VaultUnlocked | OpenInv 4.4.0 | OpenInv 連携の初期化を確認 |
+| Paper 26.3 build 265 | あり | あり | ExyliaEconomy（同期）・VaultUnlocked | | 起動・停止を確認 |
+| Paper 26.3 build 265 | なし | あり | ExyliaEconomy・VaultUnlocked | | 起動・停止を確認 |
+| Paper 26.3 build 265 | なし | なし | OpenEco 1.7.0（非同期）・VaultUnlocked | | 非同期サービスの選択、起動時の区分と自動復旧、管理者返金の実行経路を確認（下記） |
+| Paper 26.3 build 265 | あり | あり | ExyliaEconomy・VaultUnlocked | OpenInv 5.3.5、GriefPrevention 16.18.8 | OpenInv 連携の初期化と GriefPrevention 連携の登録・解除を確認 |
+| Folia 26.3 build 29 | あり | あり | ExyliaEconomy・VaultUnlocked | | 起動・停止を確認。NegiLib は `enabled on FOLIA` |
+| Folia 26.3 build 29 | なし | なし | ExyliaEconomy・VaultUnlocked | | 起動・停止を確認 |
+| Folia 26.3 build 29 | なし | なし | OpenEco 1.7.0・VaultUnlocked | | 非同期サービスの選択を確認 |
+
+### 復旧と返金の実行経路
+
+Paper 26.3・OpenEco の検証用サーバーに、試験用の未解決の記録を置いて確認した。本番データは使っていない。
+
+- 起動時の区分: 副作用の無い取引を `AUTO_CLOSED` として閉じた。品物の保存状態が不明なもの、決済の照合が必要なもの、経済サービスが異なるもの、旧形式のものは、閉じずに一覧へ残った。
+- 自動復旧: 未実行の削除返金を OpenEco の非同期 API で実行した。存在しない口座への入金を OpenEco が拒否したため、`AUTO_RECOVERY_FAILED`（何も変更されていない）として記録された。
+- 管理者返金: プレビュー、トークンによる確認、実行の順に動いた。受取側の残高不足で回収を拒否されたため、`REFUND_FAILED` として記録された。同じトークンを使った2回目の確認は拒否された。経済サービスが異なる記録と旧形式の記録の返金は、理由を示して拒否された。
+- 操作履歴: `trade-journal/audit/admin-actions.jsonl` に記録され、次回の起動でも隔離されないことを確認した。
+
+### 未検証・未実施
+
+- 実際の Java Edition・Bedrock Edition クライアントによるショップ作成、売買、GUI 操作、リージョン間の取引、エンダーチェストの取引、ワールド移動後の表示
+- 実残高を伴う返金・自動復旧の成功経路（試験では、拒否による失敗経路だけを確認した）
+- サーバー稼働中に QuickShop だけを無効化した場合の Folia 上の GUI の終了
+- 既存データからの移行、MySQL、実取引中の異常終了、負荷時の挙動
+- Folia で保護連携を読み込める構成。GriefPrevention 16.18.8 は `folia-supported` を宣言しておらず、Folia では読み込まれない
+- Towny、Residence、Lands、WorldGuard、PlotSquared ほかの連携の起動確認。検証環境にプラグインを用意していない
 
 ### GitHub Actions
 
