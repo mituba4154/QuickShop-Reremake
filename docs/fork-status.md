@@ -18,10 +18,10 @@ This repository is a further fork of [QuickShop-Reremake](https://github.com/Pot
 リージョン・プレイヤーの所有権の確認には Paper API の `Bukkit.isOwnedByCurrentRegion` を使う。Folia のグローバルリージョンは、個別リージョンやプレイヤーの操作を所有しない。[Paper・Folia 用のスケジューラー](https://docs.papermc.io/paper/dev/folia-support/) · [Folia のリージョンモデル](https://docs.papermc.io/folia/reference/overview/)
 
 ```bash
-mvn -Dtest=ListenerContainerTest,InteractUtilTest,UtilTest clean package
+mvn clean package
 ```
 
-JAR は `target/QuickShop.jar` に生成される。Maven は [公開 NegiLib API 1.22](https://mituba4154.github.io/NegiLib-API/) を `provided` 依存として解決する。NegiLib API と Runtime を配布 JAR に含めない。旧 MockBukkit 1.19 を使う既存テストは Paper 26.3 API と実行時に互換性がなく、無指定の `mvn clean package` ではその3テストがセットアップ時に失敗する。CI は上記のテスト指定でビルドし、記述子、NegiLib の同梱有無、サーバー内部実装への参照を確認する。
+JAR は `target/QuickShop.jar` に生成される。Maven は [公開 NegiLib API 1.22](https://mituba4154.github.io/NegiLib-API/) を `provided` 依存として解決する。NegiLib API と Runtime を配布 JAR に含めない。旧 MockBukkit 1.19 を使う既存3テストは `legacy-mockbukkit-tests` プロファイルに分離した。Paper 26.3 API と実行時に互換性がないためである。旧テストも実行するコマンドは `mvn -Plegacy-mockbukkit-tests clean package` で、現在の API との不一致はこのプロファイルに残る。CI は同じ標準ビルドを行い、記述子、NegiLib の同梱有無、サーバー内部実装への参照を確認する。
 
 ## ショップ画面
 
@@ -31,19 +31,23 @@ JAR は `target/QuickShop.jar` に生成される。Maven は [公開 NegiLib AP
 
 NegiLib 連携は、プラグインの有効化とインベントリ描画を提供するサービスを確認して使う。任意連携の初期化や描画に失敗した場合は、同じ入力・取引処理に接続する標準画面へ切り替える。
 
-## Folia での作成、取引、復旧
+## Folia でのショップ作成と取引
 
-作成はプレイヤーのスレッドで種別・金額・権限を確認し、対象ブロックのリージョンで保護・チェスト・看板を確認する。作成費の決済を待つ間は対象座標を予約する。決済後に対象と保護の条件を確かめ直す。プレイヤーと対象位置を同時に所有する必要がある保護 API やイベントが有効な場合、別リージョンからは作成を拒否する。作成先リージョンの外に看板を生成する経路は未対応である。
+作成はプレイヤーのスレッドで種別・金額・権限を確認し、対象ブロックのリージョンで保護とチェストを確認する。看板の予定位置を別リージョンが所有する場合は、そのリージョンで設置条件を確認する。対象座標の予約を保ったまま作成費を処理し、看板とショップの登録前に条件を確かめ直す。プレイヤーと対象位置を同時に所有する必要のある保護判定を別リージョンで安全に実行できない場合は拒否する。看板の更新と撤去は看板の所有リージョンで実行する。
 
-取引はショップとプレイヤーごとに同時1件とする。ショップのリージョンで取引条件を取得し、商品の取り出し予定をジャーナルへ書き出す。取り出し直前に対象のインベントリ内容を再確認する。決済前と、決済成功後の引き渡し前にも、非同期でジャーナルの書き出しを待つ。預かり元や付与先の操作は各所有スレッドで行う。既存の同期 `createShop` と `getTax` は対象の所有権を要求する。独自 Shop を使うアドオンはプレイヤーのインベントリを含む同期操作を、両方を所有するスレッドで実行する必要がある。
+取引はショップとプレイヤーごとに同時1件とする。ショップのリージョンで価格・種類・所有者を確認し、預かる商品の実際のスタックが受け取り先に収まることを決済前に確認する。売却時は空きを確認してから売り手の商品を預かる。商品の取り出し直前には対象スロットを再確認し、別のスロットへの変更は維持する。取り出し、決済、受け渡しの前には非同期でジャーナルに書き出す。決済が確定したら、受け取り先を所有するスレッドで現在の空きに全品を入れる。
 
-停止時は新規取引を停止する。結果が確定している進行中の預かり品は、買い手または元の持ち主の受け取り待ちへ回す。受け取り開始の記録をディスクに残した後で品物を渡す。クラッシュで受け取り開始の記録だけが残った品は、自動配布の対象から外れる。決済と Minecraft の保存が別々に行われるため、強制終了の直前に両方が保存されたかをジャーナルだけで確定できない。未解決の記録は `plugins/QuickShop/trade-journal/unresolved/` に保存し、コンソールで `quickshop tradestatus <取引UUID>` を実行すると照合できる。未解決の残高やアイテムの補正は管理者が行う。照合後に `quickshop tradestatus <取引UUID> acknowledge` を実行すると、照合者と時刻を取引 ID ごとに一度記録する。
+標準 GUI、NegiLib UI、全量取引は同じ残高条件を使う。無料取引では残高照会と入出金を省く。無制限ショップは在庫を数える設定と所有者の口座を使う設定をそれぞれ適用する。既存の同期 `createShop` と `getTax` は対象の所有権を要求する。独自 Shop を使うアドオンはプレイヤーのインベントリを含む同期操作を、両方を所有するスレッドで実行する必要がある。
+
+Folia では `plugin.OpenInv` が有効で `ENDER_CHEST` がショップ対象である場合、オンライン所有者のエンダーチェストを本人の EntityScheduler で読み書きする。ショップのブロック、看板、取引条件はショップ側のリージョンで処理する。オンラインの在庫には OpenInv の内部実装を使わない。オフライン所有者のインベントリは未対応である。
+
+停止時に結果が確定している預かり品は、受け取り待ちを確定した後に取引の状態を更新する。作成費と削除返金も取引 ID で照合できる。未解決取引の一覧、詳細、照合後の預かり品復旧は [取引記録と資産の照合](trade-recovery.md) に示す。
 
 ### 経済処理の制約
 
-同期プロバイダーへの入出金は、最大256件を待機させるキューで1件ずつ処理する。外部呼び出しが30秒を超えた場合、独立した非同期監視が新規受付を一時停止して停止中の処理をログへ記録する。開始前の待機タスクは打ち切り、呼び出し中のタスクはその結果を待つ。呼び出しが戻るまで受付は再開できない。残高変更中の例外で結果が確定できない場合は、取引記録と預かり品の情報を照合用に残す。
+Paper では同期 Vault をメインスレッドで呼ぶ。VaultUnlocked に同じ経済プロバイダーの非同期サービスが登録されている場合は、AsyncEconomy を非同期ワーカーから利用する。Folia 26.3 で OpenEco 1.7.0 の非同期サービスが選ばれることを確認した。この版の OpenEco に限り、税のない二者間決済を一回の送金で処理する。課税時は OpenEco の通貨桁数で支払総額と税額を計算し、差額を受取額とする。
 
-Paper の同期経済呼び出しはメインスレッドで実行する。Folia の既存経済連携は GlobalRegionScheduler を使うため、プロバイダーがそのスレッドで実行できる構成に限られる。VaultUnlocked の Folia 対応は、登録された各プロバイダーの同期 API の安全性を保証しない。VaultUnlocked は `AsyncEconomy` を公開しているが、この実装はその契約への切り替えを行っていない。プレイヤー所有スレッドが必要な API や Folia で安全な契約を確認できない API の実行方式は未確定である。[VaultUnlocked の公開 API](https://github.com/TheNewEconomy/VaultUnlockedAPI) · [非同期 API の導入履歴](https://github.com/TheNewEconomy/VaultUnlocked/releases/tag/2.20.0)
+Folia で使える実行契約を確認できないサービスは有料決済を拒否する。ExyliaEconomy 1.4.0 は対応する AsyncEconomy を登録せず、Vault 経由でオフライン口座から引き落とせない。受け取り先の状態が決済中に変わることがある。外部経済サービスと Minecraft の在庫は別々に保存されるため、切断やサービス停止を含むすべての取引に原子性を保証できない。構成ごとの条件は [経済プロバイダーの実行条件](economy-compatibility.md) に示す。
 
 ### 外部連携
 
@@ -52,45 +56,74 @@ Paper の同期経済呼び出しはメインスレッドで実行する。Folia
 | GriefPrevention | 実装が使うクレームと権限の参照について、リージョン並行利用の契約を確認できていない。既存の保護拒否を維持。[公式リポジトリ](https://github.com/GriefPrevention/GriefPrevention) |
 | PlotSquared | 既存連携が参照するフラグ操作の安全性は未検証。Folia 対応 PR は未マージ。[Folia 対応 PR](https://github.com/IntellectualSites/PlotSquared/pull/4009) |
 | Factions | FactionsUUID の Board とプレイヤー情報を参照する既存フックは未検証。[FactionsUUID](https://github.com/drtshock/Factions) |
-| FabledSkyblock | 既存連携が参照する島マネージャーに対し、安全な並行実行契約は未確認 |
+| FabledSkyblock | 既存連携が参照する島マネージャーに対し、安全な並行実行契約は未確認。[公開マニュアル](https://songoda-reborn.com/plugins/fabledskyblock/wiki) |
 | IridiumSkyblock | 既存連携は島キャッシュを参照する。公式の Folia 対応要望が未解決。[Folia 対応要望](https://github.com/Iridium-Development/IridiumSkyblock/issues/1066) |
 | SuperiorSkyblock2 | 島・権限の参照に使う API のリージョン並行利用条件は未確認。[公式 Discussions](https://github.com/BG-Software-LLC/SuperiorSkyblock2/discussions) |
 | LWC | 既存の保護参照には同期 DB アクセスがある。設定で有効にした LWC が稼働中の Folia では作成・取引を拒否する。[LWC Extended](https://github.com/pop4959/LWCX) |
 | BlocksHub | Folia では有効な保護連携を判定できない場合に作成・取引を拒否する。Paper で UUID を使う公開 API のワールド名・ワールド UUID の両形式を扱う。[BlocksHub API](https://github.com/SBPrime/BlocksHub/blob/master/BlocksHub-API/src/main/java/org/primesoft/blockshub/IBlocksHubApi.java) |
 | ClearLag | 実アイテムの削除フックの Folia 対応は未検証 |
-| OpenInv | OpenInv は Folia のインベントリ表示のスレッドを修正済み。QuickShop のエンダーチェストショップには別リージョンの所有者またはオフラインの所有者に対する安全な在庫操作が必要で、QuickShop 側の連携は未対応。[OpenInv #399](https://github.com/Jikoo/OpenInv/issues/399) · [修正 PR](https://github.com/Jikoo/OpenInv/pull/400) |
-| Vault 系 | Paper で EssentialsX、Paper・Folia 26.3 で ExyliaEconomy と VaultUnlocked のロードおよびプロバイダー選択を確認。入出金の実操作と障害時の動作は未検証 |
+| OpenInv | Paper の既存 OpenInv 連携に加え、Folia のオンライン所有者はショップとは別のリージョンにいても公開 EnderChest API で在庫を扱う。実クライアントによる操作は未検証。Folia のオフライン所有者は未対応。[OpenInv #399](https://github.com/Jikoo/OpenInv/issues/399) · [修正 PR](https://github.com/Jikoo/OpenInv/pull/400) |
+| Vault 系 | Paper で EssentialsX、Paper・Folia 26.3 で ExyliaEconomy と VaultUnlocked の起動を確認。Folia 26.3 で OpenEco 1.7.0 の非同期サービス選択を確認。入出金の実操作と障害時の動作は未検証 |
 | TheNewEconomy 0.1.1・GemsEconomy | 既存アダプターあり。Folia での実行契約と入出金は未検証 |
-| Towny・Residence・Lands・WorldGuard・AdvancedRegionMarket ほか | 既存連携を利用できる構成はあるが、本改修で個別の Folia 動作を確認していない |
+| Towny | 提供元は Folia 向けの記述子を公開している。QuickShop の保護判定の実操作は未検証。[記述子](https://github.com/TownyAdvanced/Towny/blob/master/Towny/src/main/resources/plugin.yml) |
+| WorldGuard | 提供元は実験的な Folia 対応と境界処理の修正を公開している。QuickShop の既存フラグ連携との組み合わせは未検証。[変更履歴](https://github.com/EngineHub/WorldGuard/blob/version/7.0.x/CHANGELOG.md) |
+| Residence・Lands・AdvancedRegionMarket ほか | 既存連携の Folia 上での所有スレッド契約の確認と実操作が残る |
 
 ### 残存指摘
 
 | 指摘 | 対応 |
 |---|---|
 | N-10 | 削除返金の口座・金額・取引 ID を経済キュー投入前に永続化する。未実行と結果不明を記録する。停止後の照合・返金は管理者が行う |
-| N-11 | 待機上限と非同期監視を導入。永久停止した外部呼び出しを QuickShop から安全に中断する方法はない |
-| N-12 | 取引ジャーナルのディレクトリに OS のファイルロックを設定する。ファイルロックが正常に働くファイルシステムを前提とする。データフォルダの複数サーバー共有は運用対象外 |
+| N-11 | 待機上限と非同期監視を維持し、VaultUnlocked の Future が期限を過ぎた場合は実際の完了までプロバイダーへの新規受付を止める。永久停止した同期呼び出しの中断はできない |
+| N-12 | 取引ジャーナルのディレクトリに OS のファイルロックを設定する。初期化に失敗したときもファイルロックを解放する。破損したジャーナルを隔離して保持する。ファイルロックが正常に働くファイルシステムを前提とする。データフォルダの複数サーバー共有は運用対象外 |
 | N-13 | BlocksHub の公開オーバーロードを確認して対応。API 非互換時は保護判定を拒否。対象バージョンを入れた実サーバーでの作成・取引は未検証 |
+
+## 今回の対応状況
+
+| ID | 状態と確認範囲 |
+|---|---|
+| F-01 | 一部修正。看板・取引・停止経路を確認し、[パッケージ別監査](folia-audit.md) に未監査範囲を記録した |
+| F-02 | 実装・実操作は未検証。ショップ座標を予約し、看板側の確認後に作成費と登録を処理する |
+| F-03 | 実装・実操作は未検証。看板側で生成・更新・撤去し、作成失敗時に生成した看板を復元する |
+| F-04 | 実装と起動確認。VaultUnlocked の公開 AsyncEconomy 契約を利用する。OpenEco 1.7.0 で経路の選択を確認し、資産操作は未検証 |
+| F-05 | 一部対応。Paper の同期 Vault と非同期 VaultUnlocked を区別する。同期 Folia のプロバイダー別経路は未実装 |
+| F-06 | 一部対応。待機上限、応答期限、受付停止、サービス登録解除を処理する。停止した同期呼び出しを強制中断できない |
+| F-07 | 一部対応。未解決一覧、照合、条件付きの商品復旧を追加した。通貨の管理者返金コマンドと異常終了後の自動復旧は未実装 |
+| F-08 | 一部対応。作成費・削除返金を記録し、停止時の受け取り待ちを終えてから完了状態を保存する。実取引中の停止は未検証 |
+| F-09 | 一部対応。Folia のオンライン所有者は別リージョンでも公開 API を使う。実操作は未検証。オフラインの経路は未実装 |
+| F-10 | 未完了。LWC と BlocksHub の安全側の扱いを維持。各外部連携の実操作は未検証 |
+| F-11 | 起動確認。NegiLib あり・なしで起動した。GUI 入力と切断・移動時の挙動は実クライアントで未検証 |
+| F-12 | 一部確認。PacketEvents あり・なしで起動した。実ワールドの表示と動的な無効化は未検証 |
+| F-13 | 一部対応。同期作成の契約、税の非同期経路、検索・イベントの所有権を [API のスレッド契約](api-threading.md) に記録した |
+| F-14 | 一部対応。`/qs reload` は非同期読取とグローバルリージョンでの適用を行う。全モジュールの競合は未検証 |
+| F-15 | 一部対応。ショップ作成の SQL 入力をスナップショット化し、破損在庫のバックアップを非同期化した。MySQL・旧データの移行は未検証 |
+| F-16 | 一部修正。N-10〜N-13 と不明な在庫更新を扱った。全コードの監査は未完了 |
+| F-17 | 完了。標準 Maven ビルドをローカルと CI で採用。旧テストの互換性制約は明示プロファイルに残る |
+| F-18 | 未解決。手動実行が利用でき、`push` 起点の実行は確認できない |
+| F-19 | 一部整理。`Thread.sleep` による待機と旧 CI テスト指定を取り除いた。依存関係全体の棚卸しは未完了 |
+| F-20 | 一部対応。ライセンス資料を JAR に残す。正式配布と依存ライブラリの個別条件の確定は保留 |
 
 ## 確認記録
 
-同一の `QuickShop.jar` を各環境へ配置し、コンソールの `Done` と QuickShop の停止処理を確認した。Folia に互換レイヤーは導入していない。取引 ID の照会コマンドが、存在しない ID に対して応答することも7構成で確認した。確認した JAR の SHA-256 は `e37564fdd42c120511db1d5761ea99a85e48b4a995ea12aaa2fdd5b6ec0ce466` である。
+同一の `QuickShop.jar` を各環境へ配置し、コンソールの `Done` と QuickShop の停止処理を確認した。Folia に互換レイヤーは導入していない。未解決取引の一覧、存在しない取引 ID の照会、設定再読み込みはコンソールから実行した。JAR は 5,485,586 バイトで、SHA-256 は `e6fb1bdaf58971ba26868d2467e08ad2519f7a8e986f3f10b971efbfca8a637d` である。
 
 | 環境 | NegiLib 1.22 | PacketEvents | 起動・停止 |
 |---|---|---|---|
 | Paper 1.20.1 build 196（Java 17） | なし | なし | 確認 |
 | Paper 1.20.1 build 196（Java 17） | あり | あり | 確認 |
 | Paper 1.20.6 build 151（Java 25） | なし | なし | 確認 |
-| Paper 26.3 build 264（Java 25） | なし | あり | 確認 |
-| Paper 26.3 build 264（Java 25） | あり | あり | 確認 |
-| Folia 26.3 build 28（Java 25） | なし | なし | 確認 |
-| Folia 26.3 build 28（Java 25） | あり | あり | 確認 |
+| Paper 26.3 build 265（Java 25） | なし | あり | 確認 |
+| Paper 26.3 build 265（Java 25） | あり | あり | 確認 |
+| Folia 26.3 build 29（Java 25） | なし | なし | 確認 |
+| Folia 26.3 build 29（Java 25） | あり | あり | 確認 |
+| Paper 1.20.1 build 196、Vault 1.7.3・EssentialsX（Java 17） | なし | なし | 確認 |
+| Folia 26.3 build 29、VaultUnlocked 2.20.3・OpenEco 1.7.0（Java 25） | なし | なし | 確認 |
 
 ここでいう起動・停止はコンソールで確認したものである。Java Edition・Bedrock Edition クライアントからのショップ作成、売買、GUI 操作、リージョン間の取引、ワールド移動後の表示は未検証である。サーバー稼働中に QuickShop だけを無効化した場合の Folia 上の GUI 終了、既存データからの移行、MySQL、異常終了からの復旧、負荷時の挙動も未検証である。すべてのコマンド、外部連携、設定再読み込みを含む Folia の所有権監査は継続課題である。
 
 ### GitHub Actions
 
-フォークの Actions は有効で、`Maven build` は有効化済みである。ワークフローには `main` を対象とする `push` と `pull_request` があり、パスフィルターは設定していない。GitHub CLI のアカウント認証を使う HTTPS プッシュでは、`push` を起点とする実行を確認できなかった。GitHub Actions の `GITHUB_TOKEN` で行うプッシュには再帰起動の制限があるが、今回の認証方式とは異なる。自動実行が起きない理由は未確定である。実装コミットに対する手動実行では、ビルドと JAR の検査が成功した。[フォークの Actions 設定](https://github.com/mituba4154/QuickShop-Reremake/settings/actions) · [実行履歴](https://github.com/mituba4154/QuickShop-Reremake/actions/workflows/maven.yml) · [成功した手動実行](https://github.com/mituba4154/QuickShop-Reremake/actions/runs/46154942430) · [GitHub のイベント起動仕様](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+フォークの Actions は有効で、`Maven build` は有効化済みである。ワークフローには `main` を対象とする `push` と `pull_request` があり、パスフィルターは設定していない。GitHub CLI のアカウント認証を使う HTTPS プッシュでは、`push` を起点とする実行を確認できなかった。GitHub Actions の `GITHUB_TOKEN` で行うプッシュには再帰起動の制限があるが、今回の認証方式とは異なる。自動実行が起きない理由は未確定である。[フォークの Actions 設定](https://github.com/mituba4154/QuickShop-Reremake/settings/actions) · [実行履歴](https://github.com/mituba4154/QuickShop-Reremake/actions/workflows/maven.yml) · [取引実装コミットの手動実行](https://github.com/mituba4154/QuickShop-Reremake/actions/runs/46209551902) · [GitHub のイベント起動仕様](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 
 ## Kotlin runtime / Kotlin ランタイム
 
@@ -100,9 +133,15 @@ Paper の同期経済呼び出しはメインスレッドで実行する。Folia
 
 ## ライセンスと配布
 
-QuickShop は GPL-3.0-or-later、NegiLib API は LGPL-3.0-only である。QuickShop 単体の JAR は NegiLib Runtime なしで起動する。QuickShop のバイナリを配布する場合は、対応ソースとビルドに必要な情報を揃える。
+QuickShop は GPL-3.0-or-later、NegiLib API は LGPL-3.0-only である。QuickShop 単体の JAR は NegiLib Runtime なしで起動する。JAR にプロジェクトの LICENSE を含め、同梱依存のライセンスと NOTICE を一律に除外するフィルターを削除した。QuickShop のバイナリを配布する場合は、対応ソースとビルドに必要な情報を揃える。
 
 QuickShop と非公開の NegiLib Runtime を組み合わせて配布する場合は、両者が同一 JVM 内で UI のデータやコールバックを交換する構成について、対応ソースの範囲を別途判断する必要がある。正式配布の判断はリポジトリ所有者に委ねる。[GPLv3 本文](https://www.gnu.org/licenses/gpl-3.0.html) · [GNU GPL FAQ](https://www.gnu.org/licenses/gpl-faq.html)
+
+### 同梱依存の照合
+
+依存 JAR と解決した Maven POM を確認した。Kotlin、OkHttp、Okio、SimplixStorage の POM には Apache 2.0、ASM と YAMLBeans には BSD 系、MineDown には MIT の記載がある。OkHttp の public suffix 用 NOTICE と SimplixStorage の `Licenses.txt` は生成物に含まれる。
+
+`org.json:json:20210307` の POM は JSON License を宣言する。今回取得した JsonConfiguration 1.1 と json-smart 1.1.1 の POM と JAR からは、ライセンス本文を確認できなかった。これらの依存の配布条件と著作権表示は個別に確認する必要がある。[org.json 20210307 の POM](https://repo.maven.apache.org/maven2/org/json/json/20210307/json-20210307.pom)
 
 ### Third-party JARs / 第三者 JAR
 
