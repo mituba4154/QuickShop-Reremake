@@ -35,6 +35,7 @@ import java.util.logging.Level
 
 class ConfigProvider(plugin: QuickShop, private val configFile: File) : QuickShopInstanceHolder(plugin) {
     private val logger = plugin.logger
+    @Volatile
     private var config: YamlConfiguration? = null
 
     fun get(): FileConfiguration = config ?: run {
@@ -57,10 +58,18 @@ class ConfigProvider(plugin: QuickShop, private val configFile: File) : QuickSho
      */
     @JvmOverloads
     fun reload(defaults: Boolean = false) {
+        install(loadSnapshot(defaults))
+    }
+
+    internal fun install(snapshot: YamlConfiguration) {
+        config = snapshot
+    }
+
+    internal fun loadSnapshot(defaults: Boolean = false): YamlConfiguration {
         if (!configFile.exists()) {
             plugin.saveDefaultConfig()
         }
-        val configuration = config ?: YamlConfiguration().also { config = it }
+        val configuration = YamlConfiguration()
         try {
             plugin.getResource(configFile.name).use { defaultConfigStream ->
                 configuration.load(configFile)
@@ -88,7 +97,8 @@ class ConfigProvider(plugin: QuickShop, private val configFile: File) : QuickSho
                 throw IllegalStateException("Failed to backup configuration " + configFile.name, fatalException)
             }
             plugin.saveResource(configFile.name, true)
-            reload(true)
+            return loadSnapshot(true)
         }
+        return configuration
     }
 }

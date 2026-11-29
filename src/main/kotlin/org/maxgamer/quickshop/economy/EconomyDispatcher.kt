@@ -35,23 +35,11 @@ import java.util.function.Supplier
 import java.util.logging.Level
 
 /**
- * QuickShop 内部の経済処理（残高照会・入出金・EconomyTransaction の commit と補償）を一本の直列キューで実行する。
+ * 経済操作を一件ずつ処理する。従来の同期処理は Paper のメインスレッド、
+ * VaultUnlocked が明示する非同期処理は AsyncScheduler のワーカーで実行する。
  *
- * 実行スレッドは GlobalRegionScheduler とする。
- * - Paper ではメインスレッドになり、Vault 系の経済プラグインの多くが前提とするスレッドと一致する。
- * - Folia では単一のグローバルリージョンで一件ずつ実行されるので、リージョンスレッドを止めずに直列化できる。
- *   旧 EconomyLock のような時間待ちのロックは不要で、同じ口座への並行操作も到着順に処理される。
- *
- * 呼び出し側は結果を [CompletableFuture] で受け取り、所有スレッド（プレイヤー・ショップ）へスケジュールし直して適用する。
- * 完了コールバックはキューのスレッドで同期的に呼ばれるので、そこでブロックや実体に触れてはいけない。
- *
- * Paper のメインスレッドから投入された場合はその場でキューを処理する。取引が従来どおり同じティックで完結し、
- * Paper での体感が変わらない。Folia ではリージョンスレッドから投入されるため、常に次のグローバルティックで処理する。
- *
- * EconomyCommitEvent など、決済の中で発火するイベントはキューのスレッドで発火する。
- *
- * 公開 API の同期メソッド（EconomyTransaction#commit など）はキューを経由せず呼び出し元のスレッドで実行される。
- * キュー外からの呼び出しとプロバイダーのスレッド安全性は、その呼び出し元の責任とする。
+ * 完了コールバックの実行スレッドは登録されたプロバイダーの契約に従う。
+ * 呼び出し側はブロックとプレイヤーの操作をそれぞれの所有スレッドへ引き継ぐ。
  */
 class EconomyDispatcher(private val plugin: Plugin) {
     private val queue = ConcurrentLinkedQueue<Job<*>>()

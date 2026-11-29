@@ -588,6 +588,29 @@ class SimpleShopManager(private val plugin: QuickShop) : ShopManager, Reloadable
         return getTax(shop, p, player?.let(::taxExemptions))
     }
 
+    /** プレイヤーがオンラインなら権限を取得し、税イベントをショップ側で実行する。 */
+    fun getTaxAsync(shop: Shop, playerId: UUID): CompletableFuture<Double> {
+        val result = CompletableFuture<Double>()
+        val position = shop.location.clone()
+        fun calculate(exemptions: TaxExemptions?) {
+            OwnerThreads.atLocation(plugin, position, {
+                try {
+                    result.complete(getTax(shop, playerId, exemptions))
+                } catch (failure: RuntimeException) {
+                    result.completeExceptionally(failure)
+                }
+            }, { result.completeExceptionally(IllegalStateException("The shop region is unavailable")) })
+        }
+        OwnerThreads.forPlayer(plugin, playerId, { player ->
+            try {
+                calculate(taxExemptions(player))
+            } catch (failure: RuntimeException) {
+                result.completeExceptionally(failure)
+            }
+        }, { calculate(null) })
+        return result
+    }
+
     internal data class TaxExemptions(val allShops: Boolean, val unlimitedShops: Boolean)
 
     internal fun taxExemptions(player: Player): TaxExemptions {

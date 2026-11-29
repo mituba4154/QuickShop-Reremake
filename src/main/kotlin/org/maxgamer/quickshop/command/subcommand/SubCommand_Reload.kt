@@ -19,15 +19,28 @@
 
 package org.maxgamer.quickshop.command.subcommand
 
+import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import org.maxgamer.quickshop.QuickShop
 import org.maxgamer.quickshop.api.command.CommandHandler
 import org.maxgamer.quickshop.command.sendText
+import org.maxgamer.quickshop.util.MsgUtil
+import java.util.concurrent.CancellationException
+import java.util.logging.Level
 
 class SubCommand_Reload(private val plugin: QuickShop) : CommandHandler<CommandSender> {
     override fun onCommand(sender: CommandSender, commandLabel: String, cmdArg: Array<String>) {
         plugin.sendText(sender, "command.reloading")
-        plugin.reloadConfiguration()
-        plugin.reloadManager.reload()
+        plugin.reloadConfigurationAsync().whenComplete { _, failure ->
+            if (failure == null || failure is CancellationException || !plugin.isEnabled) return@whenComplete
+            plugin.logger.log(Level.WARNING, "Could not reload QuickShop's configuration", failure)
+            val message = "QuickShop could not reload. See the console."
+            if (sender is Player && !Bukkit.isOwnedByCurrentRegion(sender)) {
+                sender.scheduler.run(plugin, { MsgUtil.sendDirectMessage(sender, message) }, null)
+            } else {
+                MsgUtil.sendDirectMessage(sender, message)
+            }
+        }
     }
 }

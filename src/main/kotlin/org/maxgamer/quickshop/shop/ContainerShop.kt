@@ -123,6 +123,7 @@ open class ContainerShop : Shop {
 
     @Volatile
     private var createBackup = false
+    private val backupInProgress = AtomicBoolean()
 
     /**
      * Returns the attached shop object if any, otherwise null.
@@ -1078,14 +1079,7 @@ open class ContainerShop : Shop {
             if (inv == null) {
                 val holder = state as? InventoryHolder
                 if (holder == null) {
-                    if (!createBackup) {
-                        createBackup = Util.backupDatabase()
-                        if (createBackup) delete(false)
-                    } else {
-                        delete(true)
-                    }
-                    plugin.logEvent(ShopRemoveLog(Util.getNilUniqueId(), "Inventory Invalid", saveToInfoStorage()))
-                    Util.debugLog("Inventory doesn't exist anymore: $this shop was removed.")
+                    removeInvalidContainer()
                     return null
                 }
                 inv = holder.inventory
@@ -1094,6 +1088,31 @@ open class ContainerShop : Shop {
             event.callEvent()
             return event.inventory
         }
+
+    private fun removeInvalidContainer() {
+        if (createBackup) {
+            delete(true)
+            return
+        }
+        if (!plugin.isEnabled || !backupInProgress.compareAndSet(false, true)) return
+        val position = location.clone()
+        try {
+            Bukkit.getAsyncScheduler().runNow(plugin) {
+                val saved = Util.backupDatabase()
+                OwnerThreads.atLocation(plugin, position, {
+                    backupInProgress.set(false)
+                    if (!saved || deleted || !Util.isLoaded(position) ||
+                        plugin.shopManager.getShop(position, true) !== this || Util.canBeShop(position.block)) return@atLocation
+                    createBackup = true
+                    plugin.logEvent(ShopRemoveLog(Util.getNilUniqueId(), "Inventory Invalid", saveToInfoStorage()))
+                    delete(false)
+                }, { backupInProgress.set(false) })
+            }
+        } catch (failure: RuntimeException) {
+            backupInProgress.set(false)
+            plugin.logger.log(Level.WARNING, "Could not schedule a database backup for the invalid shop at $position.", failure)
+        }
+    }
 
     /**
      * Returns true if this shop is a double chest, and the other half is selling/buying the same as

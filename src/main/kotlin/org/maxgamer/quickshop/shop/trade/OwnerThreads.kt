@@ -31,7 +31,7 @@ import java.util.logging.Level
  * 段階的な処理を、対象を所有するスレッドで実行する。
  *
  * 既に所有スレッド上ならその場で実行する（Paper ではすべてメインスレッドなので、従来どおり同期的に進む）。
- * そうでなければ Folia のスケジューラへ渡す。実行時点でプラグインが無効なら何もしない。
+ * そうでなければ Folia のスケジューラへ渡す。実行できない場合は呼び出し元の失敗処理に引き継ぐ。
  */
 object OwnerThreads {
     /**
@@ -61,7 +61,10 @@ object OwnerThreads {
      */
     @JvmStatic
     fun forPlayer(plugin: Plugin, playerId: UUID, task: Consumer<Player>, gone: Runnable) {
-        if (!plugin.isEnabled) return
+        if (!plugin.isEnabled) {
+            gone.run()
+            return
+        }
         val player = Bukkit.getPlayer(playerId)
         if (player == null) {
             gone.run()
@@ -72,7 +75,14 @@ object OwnerThreads {
             return
         }
         val scheduled = try {
-            player.scheduler.run(plugin, { if (plugin.isEnabled) task.accept(player) }, { if (plugin.isEnabled) gone.run() })
+            player.scheduler.run(plugin, { if (plugin.isEnabled) task.accept(player) else gone.run() }, {
+                // retired は EntityScheduler のクリティカルな処理内で呼ばれる。回収処理は次の非同期タスクへ渡す。
+                try {
+                    if (plugin.isEnabled) Bukkit.getAsyncScheduler().runNow(plugin) { gone.run() }
+                } catch (failure: RuntimeException) {
+                    if (plugin.isEnabled) plugin.logger.log(Level.WARNING, "Could not schedule recovery for retired player $playerId.", failure)
+                }
+            })
         } catch (failure: RuntimeException) {
             plugin.logger.log(Level.WARNING, "Could not schedule a task for player $playerId", failure)
             null

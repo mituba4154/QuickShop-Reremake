@@ -524,6 +524,10 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
 
     fun reloadConfiguration() {
         configProvider.reload()
+        applyReloadedConfiguration()
+    }
+
+    private fun applyReloadedConfiguration() {
         val cfg = config
         // よく参照する値を読み込む
         display = cfg.getBoolean("shop.display-items")
@@ -537,6 +541,41 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
         logWatcher?.close()
         logWatcher = if (cfg.getBoolean("logging.enable")) LogWatcher(this, File(dataFolder, "qs.log")) else null
         Bukkit.getPluginManager().callEvent(QSConfigurationReloadEvent(this))
+    }
+
+    private val activeReload = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Unit>?>()
+
+    /** 設定ファイルを非同期で解析し、設定とモジュールをグローバルリージョンで更新する。 */
+    fun reloadConfigurationAsync(): java.util.concurrent.CompletableFuture<Unit> {
+        val result = java.util.concurrent.CompletableFuture<Unit>()
+        if (!isEnabled || !activeReload.compareAndSet(null, result)) {
+            result.completeExceptionally(IllegalStateException("A configuration reload cannot be started"))
+            return result
+        }
+        result.whenComplete { _, _ -> activeReload.compareAndSet(result, null) }
+        try {
+            Bukkit.getAsyncScheduler().runNow(this) {
+                try {
+                    val snapshot = configProvider.loadSnapshot()
+                    Bukkit.getGlobalRegionScheduler().run(this) {
+                        try {
+                            check(isEnabled) { "QuickShop was disabled during reload" }
+                            configProvider.install(snapshot)
+                            applyReloadedConfiguration()
+                            reloadManager.reload()
+                            result.complete(Unit)
+                        } catch (failure: RuntimeException) {
+                            result.completeExceptionally(failure)
+                        }
+                    }
+                } catch (failure: Exception) {
+                    result.completeExceptionally(failure)
+                }
+            }
+        } catch (failure: RuntimeException) {
+            result.completeExceptionally(failure)
+        }
+        return result
     }
 
     /** onEnable より前に呼ばれ、インスタンスを最初に用意する */
@@ -571,6 +610,7 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     final override fun onDisable() {
         val coordinator = if (::shopManagerImpl.isInitialized) shopManagerImpl.tradeCoordinator else null
         coordinator?.beginShutdown()
+        activeReload.getAndSet(null)?.completeExceptionally(java.util.concurrent.CancellationException("QuickShop is shutting down"))
         logger.info("QuickShop is finishing remaining work, this may need a while...")
         shopInventory.close()
         val integrations = if (::integrationManager.isInitialized) integrationManager else null
