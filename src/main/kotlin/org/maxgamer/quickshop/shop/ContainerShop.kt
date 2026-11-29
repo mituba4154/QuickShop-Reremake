@@ -1110,11 +1110,59 @@ open class ContainerShop : Shop {
             OwnerThreads.forPlayer(plugin, account, { player ->
                 if (player.isOnline && !deleted && owner == account) accept(publishInventory(player.enderChest))
                 else unavailable()
-            }, unavailable)
+            }, { withOfflineEnderChestOnFolia(account, accept, unavailable) })
         } else {
             val inventory = inventory ?: return unavailable()
             accept(inventory)
             if (location.block.type == Material.ENDER_CHEST) saveOfflineEnderChest()
+        }
+    }
+
+    /**
+     * Folia でオフライン所有者のエンダーチェストを扱う。OpenInv（Folia 対応を宣言する版）は、ティックスレッド以外からの
+     * オフラインプレイヤーの読み込みをグローバルリージョンで実行する。同じ実行場所で、所有者ごとに同時に 1 件だけ、
+     * 読み込み → 変更 → 保存（Player#saveData）を一つのタスクで行う。実行時に所有者がオンラインになっていれば扱わない
+     * （呼び出し側がオンラインの経路で再試行できるよう unavailable を返す）。
+     *
+     * QuickShop の排他は OpenInv 自身や他プラグインの同時アクセスまでは止められない。所有者のログイン処理と
+     * 保存が重なった場合の結果は OpenInv と Folia の処理順に依存する（文書に記録）。
+     */
+    private fun withOfflineEnderChestOnFolia(account: UUID, accept: (Inventory) -> Unit, unavailable: () -> Unit) {
+        val openInvPlugin = plugin.openInvPlugin
+        // Folia は folia-supported を宣言しないプラグインを読み込まないので、有効な OpenInv は Folia 対応版である
+        if (openInvPlugin == null || !openInvPlugin.isEnabled || openInvApi() == null) {
+            unavailable()
+            return
+        }
+        if (!OFFLINE_ENDER_CHEST_IN_USE.add(account)) {
+            unavailable()
+            return
+        }
+        val release = { OFFLINE_ENDER_CHEST_IN_USE.remove(account) }
+        try {
+            Bukkit.getGlobalRegionScheduler().execute(plugin) {
+                try {
+                    if (!plugin.isEnabled || deleted || owner != account || Bukkit.getPlayer(account)?.isOnline == true) {
+                        unavailable()
+                        return@execute
+                    }
+                    val inventory = offlineEnderChest()
+                    if (inventory == null) {
+                        unavailable()
+                        return@execute
+                    }
+                    accept(publishInventory(inventory))
+                    saveOfflineEnderChest()
+                } catch (failure: RuntimeException) {
+                    plugin.logger.log(Level.SEVERE, "Offline ender chest access failed for $account at $location.", failure)
+                    unavailable()
+                } finally {
+                    release()
+                }
+            }
+        } catch (failure: RuntimeException) {
+            release()
+            unavailable()
         }
     }
 
@@ -1339,6 +1387,8 @@ open class ContainerShop : Shop {
     )
 
     private companion object {
+        /** Folia でオフライン所有者のエンダーチェストを扱っている所有者（同じ所有者への同時アクセスを防ぐ） */
+        val OFFLINE_ENDER_CHEST_IN_USE: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         // 旧形式の看板判定用。現在は PersistentDataContainer で識別する
         private const val SHOP_SIGN_PREFIX = "§d§o §r"
         private val SIGN_FACES = arrayOf(BlockFace.EAST, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST)

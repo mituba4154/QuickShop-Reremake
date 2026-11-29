@@ -55,7 +55,11 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
     internal class ProviderBinding(
         val registration: RegisteredServiceProvider<Economy>,
         val asynchronous: VaultAsyncBridge?
-    )
+    ) {
+        /** 非同期 API が無くても、確認済みの同期実行契約により Folia の決済キューから呼べる */
+        val foliaSync: ProviderContracts.SyncContract? =
+            if (asynchronous == null) ProviderContracts.foliaSyncContract(registration) else null
+    }
 
     internal fun currentBinding(): ProviderBinding? = binding?.takeIf { it.registration.provider === vault }
 
@@ -83,8 +87,11 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
 
     internal fun requireTransactionThread(expected: ProviderBinding) {
         requireBinding(expected)
-        val usingAsync = economyJob.get() === expected && expected.asynchronous != null
-        check(usingAsync || (!Util.isFolia() && plugin.server.isPrimaryThread)) {
+        val onQueue = economyJob.get() === expected
+        val usingAsync = onQueue && expected.asynchronous != null
+        // Folia では、確認済みの同期実行契約を持つプロバイダーだけを決済キューのスレッドから呼ぶ
+        val usingVerifiedSync = onQueue && expected.foliaSync != null
+        check(usingAsync || usingVerifiedSync || (!Util.isFolia() && plugin.server.isPrimaryThread)) {
             "Use EconomyTransaction's asynchronous API with a supported economy provider"
         }
     }
@@ -153,8 +160,14 @@ class Economy_Vault(override val plugin: QuickShop) : AbstractEconomy(), Listene
         } else {
             plugin.logger.info("Using economy system: ${provider.name}")
         }
+        val contract = binding?.foliaSync
         if (async != null) {
             plugin.logger.info("Using the provider's VaultUnlocked asynchronous economy API.")
+        } else if (Util.isFolia() && contract != null && warnedProvider !== provider) {
+            warnedProvider = provider
+            plugin.logger.info("Using ${contract.plugin}'s synchronous Vault API on the QuickShop economy queue (verified contract: " +
+                "${contract.basis}).")
+            contract.limitation?.let { plugin.logger.warning("${contract.plugin} limitation: $it.") }
         } else if (Util.isFolia() && warnedProvider !== provider) {
             warnedProvider = provider
             plugin.logger.warning("Vault provider ${provider.name} exposes no supported asynchronous economy service. " +

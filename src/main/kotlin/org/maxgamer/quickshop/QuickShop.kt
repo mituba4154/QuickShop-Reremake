@@ -303,7 +303,12 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
             val openInv = pluginManager.getPlugin("OpenInv")
             openInvPlugin = openInv
             if (Util.isFolia()) {
-                logger.info("On Folia, ender chest shops use the online owner's entity scheduler. Offline inventories are unavailable.")
+                logger.info(if (openInv?.isEnabled == true) {
+                    "On Folia, ender chest shops use the online owner's entity scheduler, and offline owners' inventories are " +
+                        "loaded, changed and saved through OpenInv on the global region, one owner at a time."
+                } else {
+                    "On Folia, ender chest shops use the online owner's entity scheduler. Offline owners need OpenInv."
+                })
             }
             if (openInv != null && openInv.isEnabled) {
                 try {
@@ -503,7 +508,8 @@ open class QuickShop : JavaPlugin, QuickShopAPI {
     private fun prepareVaultTaxAccount(vault: Economy_Vault) {
         val taxAccount = config.getString("tax-account", "tax")
         if (taxAccount.isNullOrEmpty() || !vault.isValid) return
-        if (Util.isFolia() && vault.currentBinding()?.asynchronous == null) return
+        val binding = vault.currentBinding()
+        if (Util.isFolia() && binding?.asynchronous == null && binding?.foliaSync == null) return
         val tax = try {
             val id = if (Util.isUUID(taxAccount)) UUID.fromString(taxAccount)
                 else PlayerFinder.findUUIDByName(taxAccount, true, true) ?: return

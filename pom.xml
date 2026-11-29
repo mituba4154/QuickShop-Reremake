@@ -73,6 +73,11 @@
                 <extensions>true</extensions>
                 <configuration>
                     <jvmTarget>${maven.compiler.release}</jvmTarget>
+                    <!-- jvmTarget はバイトコードの版だけを決める。JDK 25 でビルドしても Java 17 に無い JDK API を
+                         呼ばないよう、標準ライブラリの参照先も Java 17 に固定する -->
+                    <args>
+                        <arg>-Xjdk-release=${maven.compiler.release}</arg>
+                    </args>
                 </configuration>
             </plugin>
             <plugin>

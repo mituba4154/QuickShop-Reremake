@@ -66,7 +66,7 @@ class EconomyDispatcher(private val plugin: Plugin) {
         }
         val provider = core.currentBinding()
             ?: return CompletableFuture.failedFuture(RejectedExecutionException("The Vault economy is unavailable: $description"))
-        if (provider.asynchronous == null && Util.isFolia()) return unsafeProvider(description)
+        if (provider.asynchronous == null && provider.foliaSync == null && Util.isFolia()) return unsafeProvider(description)
         if (provider.asynchronous?.canAccept == false) {
             return CompletableFuture.failedFuture(RejectedExecutionException("A previous VaultUnlocked operation is unresolved: $description"))
         }
